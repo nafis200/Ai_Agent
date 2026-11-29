@@ -112,3 +112,127 @@ work two way
 
 # implicit (file dosent know claude)
 # explicit (file know)
+
+# Code Refector 
+
+it is very important suppose my codebase 10 files and each files 6k line so total code 60K code then ai read unneccsary token burn so refector its reduced and below burn token.
+
+# File structure
+
+Suppose my project include a file know i introduced him to follow this code base architecture only and let me know
+
+# /Users/mubin-ostad/work/simple-todo-app Can you please analyze this codebase architecture only and let me know if this structure suits for my current project or not? feel free to suggest your architectural knowledge as well.
+
+This promt has problem beacuse / is custom command so start give .. Now take a message
+
+# ../Users/mubin-ostad/work/simple-todo-app Can you please analyze this codebase architecture only and let me know if this structure suits for my current project or not? feel free to suggest your architectural knowledge as well.
+
+# 2.3 Claude Modes
+
+Basically Two Modes
+
+# plan Modes
+# Execute Modes
+
+# /remote-control
+
+/remote-control very fantastics mode.
+
+Which is controlled my phone
+
+need claude mobile app and and link set at phone
+
+২. ফোনের সাথে কানেক্ট করা
+ফোন থেকে যুক্ত হওয়ার ২টি সহজ উপায় আছে:
+
+QR Code স্ক্যান করে: ফোনের ক্যামেরা দিয়ে টার্মিনালে দেখানো QR Code স্ক্যান করলে সরাসরি Claude Mobile App-এ সেশনটি ওপেন হবে।
+
+Claude App-এর মাধ্যমে:
+
+ফোনে Claude Mobile App (iOS / Android) ইন্সটল করে পিসির একই Anthropic অ্যাকাউন্টে লগইন করুন।
+
+অ্যাপের ভেতরে Code ট্যাবে গেলে আপনার পিসিতে চলতে থাকা রিমোট সেশনটি দেখতে পাবেন (পাশে সবুজ ডট থাকবে)।
+
+সেশনে ট্যাপ করলেই কানেক্ট হয়ে যাবে।
+
+# 2.4 Custom slash Command
+
+How you make
+
+make .claude file then skill then make docs
+
+# Github skill
+
+# can you create a skill which will write commit msg folllowing conventional commit pattern and push to github.
+
+
+# 2.5 Permission and Hooks
+
+https://code.claude.com/docs/en/hooks
+
+create a hook on UserPromptSubmit, it will dump the input data into a txt file
+
+
+# Linux Guru99 Youtube channel video
+
+
+# 2.6 Project Documentation Build
+
+
+- https://www.fumadocs.dev/
+
+- https://docusaurus.io/docs/docs-introduction (most popular framework)
+
+How to ready/Create Documentation
+
+- can you please suggest me few documentation frameworks for this project which i can maintain for long term
+
+- https://pypi.org/project/mkdocs-material/
+
+- let's proceed with mkdocs, ask me the questions first and then proceed
+
+# docs techincal, user guide non technical, and api
+
+- Can you please run my mkdocs at localServer also github main where where posible run mkDocs
+
+- Run mkdocs with command
+
+- .venv/bin/mkdocs serve
+
+- http://127.0.0.1:8000/Ai_Agent/
+
+
+# Class 3
+
+SubAgent
+
+- Own context window
+- Own system prompt
+- Own tools
+- Own permission
+
+# Subagent returns the result of main agents
+
+
+- Built-in subagents (auto-invoked):
+- Explore → fast, read-only. File search / codebase discovery.
+- Plan → Plan mode e strategy deyar aage context gather kore.
+- General-purpose → explore + modify
+- statusline setup (Subagent)
+
+Explore and plan skips claude.md. Other subagents don't skip claude.md
+
+# Custom subagents:
+
+- File location: .claude/agents/ (project) OR ~/.claude/agents/ (global).
+- Format: Markdown + YAML frontmatter → name, description, tools, model.
+- description is the most important part. it should be action oriented.
+e.g.: MUST BE USED for security review
+- Subagent's system prompt replaces Claude Code's default prompt completely.
+- /agents shows configured agent list.
+
+# StatusLine Documentation
+
+Customise status Line
+
+/statusline show model name and context percentage with a progress bar
