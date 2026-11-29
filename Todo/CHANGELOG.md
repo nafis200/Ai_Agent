@@ -2,6 +2,15 @@
 
 All notable changes to the Todo app. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.1.1] - 2026-11-29
+
+### Documentation
+- Add class notes on Claude modes, remote control, custom skills and hooks (72c12e3)
+
+### Other
+- Build and deploy the MkDocs site to GitHub Pages (cbf7bee)
+- Add prompt-log and post-compact video hooks (e84188d)
+
 ## [0.1.0] - 2026-11-26
 
 ### Features
