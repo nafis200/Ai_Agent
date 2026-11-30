@@ -2,6 +2,11 @@
 
 All notable changes to the Todo app. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.2.0] - 2026-11-30
+
+### Features
+- Make the Add button green with new theme variables; hover keeps AA text contrast in dark and light themes (7fd5016)
+
 ## [0.1.1] - 2026-11-29
 
 ### Documentation
