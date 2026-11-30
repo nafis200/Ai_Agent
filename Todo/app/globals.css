@@ -8,6 +8,8 @@
   --muted: #9aa0b4;
   --accent: #6c5ce7;
   --accent-hover: #7d6ff0;
+  --add-btn: #047857;
+  --add-btn-hover: #065f46;
   --toggle-bg: #2d3348;
 }
 
@@ -20,6 +22,8 @@
   --muted: #6b7185;
   --accent: #6c5ce7;
   --accent-hover: #5a4ad6;
+  --add-btn: #047857;
+  --add-btn-hover: #065f46;
   --toggle-bg: #e6e8f1;
 }
 
@@ -129,16 +133,16 @@ button:disabled {
   padding: 0 18px;
   border: none;
   border-radius: 6px;
-  background: var(--accent);
+  background: var(--add-btn);
   color: #fff;
   font-weight: 600;
   transition: background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .add-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--add-btn-hover);
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--add-btn) 40%, transparent);
 }
 
 .add-btn:active:not(:disabled) {
