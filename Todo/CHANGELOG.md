@@ -2,6 +2,19 @@
 
 All notable changes to the Todo app. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.3.0] - 2026-12-01
+
+### Features
+- Make the Add button pink with new theme variables; hover keeps AA text contrast in dark and light themes (2461422)
+
+### Documentation
+- Document the MkDocs site setup, local serve/build commands and the GitHub Pages deployment workflow (a1e2908)
+
+### Other
+- Add code-reviewer and security-reviewer subagents, the prompt-log and post-compact hooks, and the commit-push and hello-world skills (1be71bd)
+- Fix the document-project script usage comments to point at the .puku-cli skill path (1be71bd)
+- Git-ignore the Puku hook output and personal settings like their Claude counterparts (1be71bd)
+
 ## [0.2.0] - 2026-11-30
 
 ### Features

@@ -3,6 +3,8 @@
 ## 2026-12-01
 
 - The Add button (`.add-btn`) is now pink/magenta (`--add-btn: #ec4899`, hover `--add-btn-hover: #db2777`) in both the dark and light themes.
+- Added `code-reviewer` and `security-reviewer` subagents for Claude Code and Puku CLI, the prompt-log and post-compact hooks, and the `commit-push` and `hello-world` skills.
+- App version is now `0.3.0`.
 
 ## 2026-11-30
 
