@@ -11,11 +11,14 @@ Todo/
 ├── components/
 │   ├── FeedbackWidget.tsx # Floating feedback launcher and form (client component)
 │   └── TodoApp.tsx        # Todo list UI and theme toggle (client component)
-├── docs/                  # This documentation
+├── docs/                  # This documentation (MkDocs source)
+│   └── requirements.txt   # Python packages for the docs site (not used by the app)
 ├── next.config.ts         # Empty Next.js config
 ├── tsconfig.json          # TypeScript config, "@/*" path alias
 ├── package.json
-└── readme.md              # Personal class notes, not project docs
+├── CHANGELOG.md           # Release notes per version (todo-vX.Y.Z tags)
+├── mkdocs.yml             # MkDocs config for the docs site
+└── readme.md              # Short project intro with a link to the docs
 ```
 
 `.next/`, `node_modules/`, `next-env.d.ts` and `*.tsbuildinfo` are generated and git-ignored. There is also an `image.png` in the root that the code doesn't reference.
