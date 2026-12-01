@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Tracks which source files changed since documentation was last generated.
 // Usage (from project root):
-//   node .claude/skills/document-project/scripts/doc-state.mjs status
-//   node .claude/skills/document-project/scripts/doc-state.mjs save
+//   node .puku-cli/skills/document-project/scripts/doc-state.mjs status
+//   node .puku-cli/skills/document-project/scripts/doc-state.mjs save
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";

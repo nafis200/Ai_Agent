@@ -7,6 +7,10 @@ next-env.d.ts
 .claude/settings.local.json
 .claude/hooks/prompt-log.txt
 
+# Puku CLI personal settings and hook output
+.puku-cli/settings.local.json
+.puku-cli/hooks/prompt-log.txt
+
 # MkDocs documentation site
 .venv/
 site/
