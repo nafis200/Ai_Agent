@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-01
+
+- The Add button (`.add-btn`) is now pink/magenta (`--add-btn: #ec4899`, hover `--add-btn-hover: #db2777`) in both the dark and light themes.
+
+## 2026-11-30
+
+- The Add button (`.add-btn`) uses two new theme variables, `--add-btn` and `--add-btn-hover`, that keep its white label at WCAG AA contrast.
+- Documented the MkDocs docs site (`mkdocs.yml`, `docs/requirements.txt`, GitHub Pages workflow) and the git-ignored `.venv/` and `site/` folders.
+- App version is now `0.2.0`. Release notes live in `CHANGELOG.md` at the project root.
+
 ## 2026-11-26
 
 - Added animations throughout the UI: page and footer fade-in, todos animate in on add and slide out on delete or "Clear completed", animated strike-through on completed todos, checkbox and star "pop", spinning theme icon, hover/press feedback on buttons, focus rings on inputs, and a springier feedback panel, launcher and thank-you message.

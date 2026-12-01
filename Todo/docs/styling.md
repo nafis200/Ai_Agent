@@ -18,11 +18,15 @@ Theme colours are CSS custom properties. They switch based on the `data-theme` a
 | `--border` | `#353b52` | `#dde0ea` | Borders; empty stars |
 | `--text` | `#e8eaf2` | `#1d2133` | Main text |
 | `--muted` | `#9aa0b4` | `#6b7185` | Placeholders, done items, secondary text |
-| `--accent` | `#6c5ce7` | `#6c5ce7` | Buttons, focus borders, checkbox, active chip |
+| `--accent` | `#6c5ce7` | `#6c5ce7` | Buttons (except Add), focus borders, checkbox, active chip |
 | `--accent-hover` | `#7d6ff0` | `#5a4ad6` | Hover state of accent buttons |
+| `--add-btn` | `#ec4899` | `#ec4899` | Background of the pink Add button (`.add-btn`) and its hover glow |
+| `--add-btn-hover` | `#db2777` | `#db2777` | Hover background of the Add button |
 | `--toggle-bg` | `#2d3348` | `#e6e8f1` | Theme toggle; inactive chips |
 
-Hard-coded colours: `#fff` for text on accent buttons, `#f5b301` for filled stars, `#e5484d` for the hovered delete button, and `rgba(0,0,0,…)` for shadows. Accent glows are made with `color-mix()` from `--accent`, so they follow the theme.
+The Add button colours were chosen so its white label meets WCAG AA contrast (at least 4.5:1) in both themes, including on hover. Pick a dark enough pink if you change them.
+
+Hard-coded colours: `#fff` for text on accent and Add buttons, `#f5b301` for filled stars, `#e5484d` for the hovered delete button, and `rgba(0,0,0,…)` for shadows. Accent glows are made with `color-mix()` from `--accent`, so they follow the theme.
 
 To add a new theme, add a `[data-theme="<name>"]` block that defines every variable above, and extend the `Theme` type and toggle in `TodoApp`.
 
