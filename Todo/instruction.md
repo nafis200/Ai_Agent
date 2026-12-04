@@ -236,3 +236,112 @@ e.g.: MUST BE USED for security review
 Customise status Line
 
 /statusline show model name and context percentage with a progress bar
+
+
+
+# can you please give me some nice sub agent ideas for this project? don't do over engineering..
+
+# SubAgent must be give action like security check and etc etc
+
+build-checker (build-checker.md)
+
+কাজ: npm run build চালিয়ে টাইপ বা নেক্সট-জেএস এরর সামারি দেখায়।
+
+সুবিধা: বড় বিল্ড লগ মূল চ্যাটে আসে না, শুধু ৫-১০ লাইনের রিপোর্ট দেয়।
+
+rules-guard (rules-guard.md)
+
+কাজ: git diff চেক করে CLAUDE.md-এর নিয়ম (Frontend-only, No DB/API routes) মানা হচ্ছে কি না নিশ্চিত করে।
+
+সুবিধা: কোড কমিট করার আগেই আর্কিটেকচারাল ভুল ধরে ফেলে।
+
+theme-checker (theme-checker.md)
+
+কাজ: globals.css স্ক্যান করে ডার্ক ও লাইট থিমের কালার ভ্যারিয়েবল সমান আছে কি না তা চেক করে।
+
+সুবিধা: থিম স্যুইচ করলে কোনো কালার বা ব্যাকগ্রাউন্ড ভেঙে যায় না।
+
+a11y-reviewer (a11y-reviewer.md)
+
+কাজ: aria-label, type="button", কীবোর্ড ফোকাস ও কালার কন্ট্রাস্ট রিড করে।
+
+সুবিধা: ম্যানুয়াল টেস্ট ছাড়া UI অ্যাক্সেসিবিলিটি দ্রুত ভ্যালিডেট করা যায়।
+
+# Can you please create a code review Sub agent? must be used for security review???
+
+
+# 3.2 Context Management Strategies
+
+- Large Context != Good Output
+
+# /context  command
+
+# /compact
+
+# /compact [instruction] history summary
+
+# if context 90% then compact or not
+
+if logical unit is finished then compact or not
+
+/rewind if roleback then work rewind
+
+rewind not use promt it use from ui
+
+# 3.4 Refector legeacy code.
+
+# Explore
+# compact (if needed)
+# plan mode
+# Safety net
+# Incremental
+# claude.md
+
+# Promt: please create a refactory strategy and create a task list in md file with checklist. must be modulized.
+
+
+# /tasks command run which agent create small small task and run
+
+
+# Class 4
+
+- https://code.claude.com/docs/en/github-actions
+
+# 4.1 Claude code in CI/CD pipeline
+
+CI = continoues integration
+CD = continoues Deployment
+
+
+# claude.md file and file change to review github Action
+
+Use Case:
+
+- auto PR review
+- generate changelogs
+- enforce code standards
+
+# Promt: please create a github action workflow which prints hello world in the console.
+
+
+<!--  -->
+
+# https://github.com/TriPSs/conventional-changelog-action 
+ can you please create a release workflow which will trigger on main branch push only... and ensure you created release draft and maintain versioning.
+
+<!--  -->
+
+
+
+# 4.2 Github Action Integration
+
+- Trigger Claude on: PR opened, push, issue created, test failure
+
+- Store ANTHROPIC_API_KEY in GitHub Secrets → Settings → Secrets
+
+- Use official action: anthropics/claude-code-action@beta
+
+
+# Github right permission
+
+Settings --> Action --> general --> Allow all actions
