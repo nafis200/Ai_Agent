@@ -1,0 +1,270 @@
+# Reviews pull requests with Puku CLI and posts the review as a PR comment.
+#
+# On every pull request that touches the Todo app it:
+#   1. checks out the PR head plus the base branch,
+#   2. runs `puku-cli -p` (headless) with the project's `code-reviewer` agent,
+#   3. posts the resulting report as a PR comment, and
+#   4. adds a merge recommendation to the job summary.
+#
+# The review is done by Puku CLI, not by a GitHub-hosted model: the CLI is
+# installed from npm and authenticated with the PUKU_API_KEY secret.
+#
+# Required repository secret:
+#   PUKU_API_KEY  a long-lived Puku API token.
+#                 Create one with `puku-cli setup-token` (needs a Puku
+#                 subscription) and add it under
+#                 Settings -> Secrets and variables -> Actions.
+name: PR review
+
+on:
+  pull_request:
+    paths:
+      - "Todo/**"
+      - ".github/workflows/pr-review.yml"
+      - "Todo/.puku-cli/**"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to review (blank = the PR that triggered this run)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One review per PR per commit. A newer push cancels the run for the older
+# one, so a PR that gets amended is not reviewed twice.
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The full history is needed to diff against the base branch and to
+          # resolve the `...` merge-base comparison.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Puku CLI
+        run: npm install -g @puku/puku-cli
+
+      - name: Resolve PR metadata
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          PR_NUMBER="${INPUT_PR_NUMBER:-${EVENT_PR_NUMBER}}"
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No PR number could be resolved." >&2
+            exit 1
+          fi
+
+          # `gh pr view` needs the number as an argument, and the JSON it
+          # returns carries the base and head SHAs used for the diff.
+          gh pr view "$PR_NUMBER" --json number,title,author,url,headRefOid,baseRefOid,headRefName,baseRefName \
+            > pr.json
+          cat pr.json
+
+          {
+            echo "number=$(jq -r .number pr.json)"
+            echo "title=$(jq -r .title pr.json)"
+            echo "url=$(jq -r .url pr.json)"
+            echo "author=$(jq -r .author.login pr.json)"
+            echo "head_sha=$(jq -r .headRefOid pr.json)"
+            echo "base_sha=$(jq -r .baseRefOid pr.json)"
+            echo "head_ref=$(jq -r .headRefName pr.json)"
+            echo "base_ref=$(jq -r .baseRefName pr.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The reviewer runs `npx tsc --noEmit` and `npm audit`, both of which
+      # need node_modules to be present.
+      - name: Install Todo dependencies
+        working-directory: Todo
+        run: npm ci || npm install
+
+      - name: Review the pull request
+        id: review
+        env:
+          PUKU_API_KEY: ${{ secrets.PUKU_API_KEY }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          BASE_REF: ${{ steps.pr.outputs.base_ref }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PUKU_API_KEY}" ]; then
+            echo "::error::The PUKU_API_KEY secret is not set. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          # The prompt lives in the project skill so the CI review and the
+          # /pr-review skill produce the same kind of report.
+          PROMPT_TEMPLATE="Todo/.puku-cli/skills/pr-review/review-prompt.md"
+
+          # Fill in the template placeholders with this PR's details. The
+          # substitutions are done in Python rather than with sed, because a
+          # PR title may contain characters that sed treats specially ("|" or
+          # "&"), and those would corrupt the prompt.
+          PR_NUMBER="$PR_NUMBER" PR_TITLE="$PR_TITLE" HEAD_SHA="$HEAD_SHA" \
+          BASE_SHA="$BASE_SHA" HEAD_REF="$HEAD_REF" BASE_REF="$BASE_REF" \
+          TEMPLATE="$PROMPT_TEMPLATE" python3 - <<'PY' > prompt.md
+          import os
+
+          with open(os.environ["TEMPLATE"]) as fh:
+              prompt = fh.read()
+
+          for key in (
+              "PR_NUMBER", "PR_TITLE", "HEAD_SHA",
+              "BASE_SHA", "HEAD_REF", "BASE_REF",
+          ):
+              prompt = prompt.replace(f"<{key}>", os.environ[key])
+
+          print(prompt)
+          PY
+
+          # The agent runs git diff, npx tsc and npm audit, so it needs
+          # permission to run Bash without prompting.
+          puku-cli -p \
+            --model puku-ai-2.8 \
+            --agent code-reviewer \
+            --permission-mode bypassPermissions \
+            --output-format json \
+            "$(cat prompt.md)" > raw.json
+
+          # puku-cli prints a sandbox notice on stderr and the result JSON on
+          # stdout. Pull the report out of the JSON `result` field.
+          #
+          # The error message goes to stderr and the exit status is non-zero,
+          # so a failed review stops the step instead of posting an empty
+          # comment.
+          python3 - <<'PY' > review.md
+          import json, sys
+
+          with open("raw.json") as fh:
+              data = json.load(fh)
+
+          if data.get("is_error"):
+              message = (data.get("result") or "").strip()
+              # An invalid or missing API key surfaces as a generic "not logged
+              # in" message, which is not actionable on a CI runner. Say what
+              # is actually wrong instead.
+              if "not logged in" in message.lower():
+                  message = (
+                      "Puku CLI could not authenticate. The PUKU_API_KEY secret is "
+                      "invalid, expired or not set. Create a long-lived token with "
+                      "`puku-cli setup-token` and update the repository secret."
+                  )
+              print(f"puku-cli reported an error: {message}", file=sys.stderr)
+              sys.exit(1)
+
+          report = (data.get("result") or "").strip()
+          if not report:
+              print("puku-cli returned an empty review.", file=sys.stderr)
+              sys.exit(1)
+
+          print(report)
+          PY
+
+          cat review.md
+
+          # The verdict is recomputed from the findings rather than taken from
+          # the model's own "### Verdict" line. The model is asked to apply the
+          # severity rubric in the prompt, but the same issue has been graded
+          # differently between runs; deriving the verdict here from the
+          # findings makes the recommendation consistent.
+          #
+          # Findings look like:
+          #   1. **[Bug]** · High · Confirmed
+          VERDICT=$(python3 - <<'PY'
+          import re, sys
+
+          with open("review.md") as fh:
+              report = fh.read()
+
+          # Only the findings section decides the verdict.
+          match = re.search(r"^### Findings\s*$(.*?)(?=^### |\Z)", report, re.M | re.S)
+          findings = match.group(1) if match else ""
+          checks = ""
+          checks_match = re.search(r"^### Checks\s*$(.*?)(?=^### |\Z)", report, re.M | re.S)
+          if checks_match:
+              checks = checks_match.group(1)
+
+          # A finding is written as "[Bug] · High · Confirmed", but the model
+          # sometimes drops the brackets, so both forms are accepted. The
+          # separator may be a middle dot or a plain hyphen.
+          severities = re.findall(
+              r"\*\*\[?[A-Za-z]+\]?\*\*\s*[·\-–—]\s*(High|Medium|Low)\b",
+              findings,
+          )
+
+          verdict = "MERGE"
+          if "High" in severities:
+              verdict = "DO NOT MERGE"
+          elif "Medium" in severities:
+              verdict = "MERGE WITH CHANGES"
+
+          # A failed check blocks a clean merge.
+          if verdict == "MERGE" and re.search(r":\s*FAIL\b", checks):
+              verdict = "MERGE WITH CHANGES"
+
+          print(verdict)
+          PY
+          )
+
+          if [ -z "$VERDICT" ]; then
+            echo "::error::Could not determine a verdict from the review."
+            exit 1
+          fi
+
+          echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
+
+      - name: Post review comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "### Puku CLI review"
+            echo ""
+            echo "**Verdict: ${{ steps.review.outputs.verdict }}**"
+            echo ""
+            echo "_Reviewed by [Puku CLI](https://puku.sh) · PR #${{ steps.pr.outputs.number }} · commit \`${{ steps.pr.outputs.head_sha }}\`_"
+            echo ""
+            cat review.md
+          } > comment.md
+
+          gh pr comment "$PR_NUMBER" --body-file comment.md
+
+      - name: Summarise review
+        env:
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+        run: |
+          {
+            echo "### Puku CLI review — PR #${PR_NUMBER}"
+            echo ""
+            echo "**${PR_TITLE}**"
+            echo ""
+            echo "**Verdict: ${VERDICT}**"
+            echo ""
+            cat review.md
+          } >> "$GITHUB_STEP_SUMMARY"

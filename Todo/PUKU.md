@@ -82,3 +82,15 @@ The git repository root is the parent folder (`Ai_Agent/`), which also holds oth
 ## Skills
 
 SKILL.md files for Puku CLI belong in `.puku-cli/skills/<skill-name>/SKILL.md` (project) or `~/.puku-cli/skills/<skill-name>/SKILL.md` (global). Do not write them to `.claude/skills/`.
+
+## PR review
+
+Pull requests are reviewed by Puku CLI itself, not by a GitHub-hosted model.
+
+- `.github/workflows/pr-review.yml` (repo root) runs on every PR that touches `Todo/`. It checks out the PR, runs `puku-cli -p` with the `code-reviewer` agent, posts the report as a PR comment, and adds the verdict to the job summary.
+- The prompt lives in `.puku-cli/skills/pr-review/review-prompt.md`, so the CI review and the `/pr-review` skill produce the same report.
+- `/pr-review` does the same thing on demand and can post the result as a PR comment.
+
+The verdict (`MERGE`, `MERGE WITH CHANGES` or `DO NOT MERGE`) is **computed from the report's findings and checks**, not read from the model's own verdict line: a High finding means `DO NOT MERGE`, a Medium finding or a failed check means `MERGE WITH CHANGES`, anything else means `MERGE`.
+
+CI needs one repository secret, `PUKU_API_KEY`, holding a long-lived Puku API token (create one with `puku-cli setup-token`).
