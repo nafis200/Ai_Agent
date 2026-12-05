@@ -94,3 +94,19 @@ Pull requests are reviewed by Puku CLI itself, not by a GitHub-hosted model.
 The verdict (`MERGE`, `MERGE WITH CHANGES` or `DO NOT MERGE`) is **computed from the report's findings and checks**, not read from the model's own verdict line: a High finding means `DO NOT MERGE`, a Medium finding or a failed check means `MERGE WITH CHANGES`, anything else means `MERGE`.
 
 CI needs one repository secret, `PUKU_API_KEY`, holding a long-lived Puku API token (create one with `puku-cli setup-token`).
+
+## Issue triage
+
+GitHub issues are triaged by Puku CLI itself, not by a GitHub-hosted model.
+
+- `.github/workflows/issue-triage.yml` (repo root) runs on `issues.opened`. It collects the issue, the open issues and the repository labels, runs `puku-cli -p` with the `issue-triager` agent, applies the type/area/priority labels and posts a triage comment — or asks for more info, or closes the issue as stale, duplicate or wontfix.
+- The prompt lives in `.puku-cli/skills/issue-triage/triage-prompt.md`, so the CI triage and the `/issue-triage` skill produce the same decision.
+- `/issue-triage` does the same thing on demand and can post the result to the issue.
+
+The agent returns JSON (`type`, `priority`, `labels`, `action`, `questions`, `duplicate_of`, `comment`, `rationale`). The workflow **validates it before applying anything**: an unknown type, priority or action, a non-list `labels`, a label outside the allowed set, or a `close-duplicate` that is not a `duplicate` or has no valid `duplicate_of` fails the run instead of touching the issue. The type label and the `priority-<level>` label are added by the workflow, not trusted from the model, and the workflow-owned labels (`needs-info`, `stale`, `wontfix`, `duplicate`) are derived from the action so they can never disagree with it.
+
+Closing rules are deliberately narrow, and the workflow enforces them rather than trusting the model. An issue is closed as stale only when it is over 60 days old, the author never replied, it is not already labelled `needs-info` or `stale`, no PR is linked, and it is not a `critical` or `high` defect — a serious bug that nobody replied to gets a nudge instead. A report is only a duplicate when an existing **open** issue covers the same underlying problem, and the closing comment must name that issue.
+
+The issue text is untrusted input: anyone can open an issue. The agent therefore has no `Bash` tool, so an instruction embedded in an issue body has nothing to execute, and the issue text is written to the workflow outputs with the runner's heredoc encoding using a random delimiter, so a body cannot inject a workflow output.
+
+Because this app keeps all state in React memory, reports about persistence ("my todos vanish on refresh", "add cloud sync") are triaged as **feature**, not bug — the app's no-persistence rule is a documented decision.

@@ -371,3 +371,14 @@ is it only taking PR code changes and claude.md file or whole codebase? i don't 
 # 4.4 Auto fixing test
 
 # 4.5 Issue Triage Automation
+
+- Trigger on issues.opened event → puku reads body → applies labels + responds
+
+- puku classifies: bug / feature / question / duplicate
+
+- Can auto-assign priority, request more info, or close stale issues
+
+- GitHub token needed for posting comments + labels via API
+
+
+# can you please create standard issue template for github while issue then come this template
