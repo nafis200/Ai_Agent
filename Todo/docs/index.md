@@ -31,4 +31,5 @@ Styling is plain global CSS (`app/globals.css`) with CSS variables. There is no 
 - [Architecture](architecture.md): folder layout, data flow, state
 - [Components](components.md): `TodoApp` and `FeedbackWidget`
 - [Styling](styling.md): theme variables and CSS classes
+- [Issue triage](issue-triage.md): how Puku CLI classifies and labels issues
 - [Changelog](changelog.md)
