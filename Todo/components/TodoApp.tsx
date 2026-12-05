@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
+// TYpe todo
+
 type Todo = {
   id: string;
   text: string;
