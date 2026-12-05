@@ -19,6 +19,7 @@ nav:
   - Architecture: architecture.md
   - Components: components.md
   - Styling: styling.md
+  - Issue triage: issue-triage.md
   - Changelog: changelog.md
 
 theme:
