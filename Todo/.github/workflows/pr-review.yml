@@ -1,0 +1,310 @@
+name: PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to review (defaults to the PR that triggered this run)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          # Use refs/pull/N/head rather than refs/pull/N/merge: a merge ref only exists
+          # when GitHub can merge the PR into its base, so it is absent for
+          # conflicting or draft PRs. The head ref always exists.
+          ref: refs/pull/${{ github.event.pull_request.number || inputs.pr_number }}/head
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install puku-cli
+        run: npm install -g @puku/puku-cli
+
+      - name: Verify GitHub CLI
+        run: |
+          gh --version
+          gh auth status
+
+      - name: Run review
+        id: review
+        env:
+          PUKU_AI_API_KEY: ${{ secrets.PUKU_AI_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PUKU_AI_API_KEY:-}" ]; then
+            echo "::error::Secret PUKU_AI_API_KEY is not set. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+          # The review rubric is inlined here rather than relying on the
+          # .puku-cli/skills/pr-review/SKILL.md file being present on the PR
+          # branch: a PR that adds the skill does not have it yet, and a PR
+          # that never touches .puku-cli will not carry it either.
+          cat > review-prompt.md <<'PROMPT'
+          You are reviewing a pull request. Your job is to read the changed files,
+          judge them, and report a verdict. Nothing else.
+
+          ## Scope: review only what changed
+
+          The pull request's changed file list is provided below in the CHANGED FILES
+          section. That list is the complete scope of the review.
+
+          Review ONLY those files. Specifically:
+
+          - Do NOT read files that are not in the changed list, unless the changed
+            file imports them and you need the signature or type to judge the change.
+          - Do NOT run `ls -la`, `git status`, `git log`, `git ls-tree`, `env`, `pwd`,
+            `gh run list`, `gh repo view`, or `git show` to explore the repository.
+            The changed file list already tells you what changed.
+          - Do NOT search the web for what a file or project "is". You are reviewing a
+            diff, not researching the project.
+          - Do NOT look for `.env` files, credentials, or secrets unless the diff
+            itself shows a credential being added or leaked.
+          - Do NOT try to execute compiled binaries or run the program. Compiling to
+            confirm it builds is enough.
+
+          Each unnecessary command costs a full turn and re-sends the entire context.
+          Being complete about the changed files matters; exploring beyond them does
+          not improve the review.
+
+          ## Gathering the change
+
+          ```bash
+          gh pr view "$PR_NUMBER" --json title,body,author,baseRefName,headRefName,additions,deletions,changedFiles,commits
+          gh pr diff "$PR_NUMBER"
+          gh pr view "$PR_NUMBER" --comments
+          ```
+
+          Read the changed files in full, not just the diff hunks. A diff hides the
+          surrounding function, the includes, and the callers.
+
+          If a build or test command exists (look for `Makefile`, `CMakeLists.txt`,
+          `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or CI workflows
+          under `.github/workflows`), run it. A change that does not build is not
+          mergeable regardless of how good it looks.
+
+          Tool permissions are restricted to a fixed allowlist, and commands are
+          matched on their first word only. So run each build or compile step as
+          its own command starting with the tool name — `g++ -std=c++17 n.cpp -o /tmp/n.out`,
+          one command per file — instead of chaining them inside a `for` loop or
+          joining them with `;`. A chained command is denied, and the verification
+          step of your review degrades from "ran" to "not run".
+
+          ## What to look for
+
+          Review in this order, and stop reporting nitpicks once real issues are found:
+
+          1. **Correctness** — logic errors, off-by-one, wrong conditions, inverted
+             booleans, unhandled null/undefined/empty, resource leaks, use-after-free.
+          2. **Regressions** — does this break existing callers, tests, or behavior elsewhere?
+          3. **Security** — injection (SQL/command/path), secrets in code, unsafe
+             deserialization, missing authz checks, path traversal.
+          4. **Error handling** — are failures handled where they can occur? Is the
+             failure mode silent?
+          5. **Tests** — is new behavior covered? Does a failing test exist that this should fix?
+          6. **Fit** — does the change match the PR description and the repo's existing conventions?
+
+          Skip style nits (formatting, naming preferences, import order) unless the repo
+          has an explicit linter config that they violate. Do not invent requirements.
+
+          ### Blocking vs. non-blocking
+
+          Decide severity by rule, not by impression, so the verdict is stable across runs.
+          An issue is **blocking** only if at least one of these holds:
+
+          - The change is functionally incorrect, crashes, or produces a wrong result.
+          - It introduces a concrete, exploitable security hole — a leaked credential, an
+            injection vector, or an authorization bypass that is actually reachable.
+          - It breaks the build, or breaks existing callers, tests, or behavior.
+          - It contradicts the PR description in a way that misrepresents the change.
+
+          Everything else is **non-blocking**, including over-broad workflow permissions,
+          ambiguous-but-working configuration, missing trailing newlines, missing tests in a
+          repo that has no test harness, and hardening suggestions that reduce risk without
+          closing an active hole. If you are unsure whether an issue is blocking, it is
+          non-blocking — say so in the item and recommend MERGE.
+
+          ### Verify before claiming
+
+          Never assert how a third-party action or library behaves from memory. Before
+          reporting an issue about an action's inputs or outputs, read its `action.yml` or
+          its README (`gh api repos/<owner>/<repo>/contents/action.yml`, or WebFetch the
+          marketplace page) and quote what it actually documents.
+
+          If you cannot verify it, do not report it as a defect. Put it in Non-blocking as
+          a question, phrased as a question. An unverified guess presented as a blocking
+          finding is worse than no finding, because it blocks a merge on a premise that
+          may not be true.
+
+          ## Output format
+
+          Produce Markdown in exactly this structure. The workflow parses the verdict
+          line, so it must appear verbatim.
+
+          ```markdown
+          ## Summary
+
+          <2-4 sentences: what this PR changes and why. Plain prose, no bullet points.>
+
+          ## Review
+
+          ### Blocking
+          - **<file>:<line>** — <specific problem, why it matters, and the suggested fix>
+
+          ### Non-blocking
+          - **<file>:<line>** — <suggestion, improvement, or observation>
+
+          ## Verification
+
+          - Build: <ran / not run — reason>
+          - Tests: <ran / not run — reason>
+
+          ## Recommendation
+
+          **VERDICT: MERGE** | **VERDICT: DO NOT MERGE**
+
+          <1-3 sentences justifying the verdict.>
+
+          <!-- VERDICT: MERGE -->
+          ```
+
+          Use `VERDICT: MERGE` when there are no blocking issues. Use
+          `VERDICT: DO NOT MERGE` when any blocking issue exists. If the only issues
+          are non-blocking, still recommend MERGE but list them as follow-ups.
+
+          If the PR is trivial or a no-op, say so plainly in the Summary and recommend MERGE.
+
+          ## Rules
+
+          - Ground every claim in the actual diff or file content. Cite `file:line`.
+          - If the PR description and the code disagree, that is a blocking issue.
+          - Never guess about code you did not read. If something is unclear, put it in
+            Non-blocking as a question.
+          - Do not suggest rewrites that are not needed to make the change correct.
+          - Be concise. A review that buries one real bug under thirty nitpicks is a bad review.
+          PROMPT
+
+          # Resolve the changed file list here, in the workflow, so the model does
+          # not spend turns discovering it. This is one cheap API call and it
+          # removes a whole category of exploratory tool calls.
+          CHANGED_FILES="$(gh pr view "$PR_NUMBER" --json files --jq '.files[].path')"
+          printf '\n## CHANGED FILES\n\nThe complete list of files changed in this pull request:\n\n```\n%s\n```\n' "$CHANGED_FILES" >> review-prompt.md
+
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          # The allowlist is deliberately narrow: read-only inspection of the
+          # changed files (Read/Grep/Glob/cat), the `gh` CLI for PR metadata,
+          # the compilers and package runners needed to verify a build, and
+          # python3 for YAML validation. `git` is included only so the model can
+          # diff a single file; `dontAsk` denies anything not listed instead of
+          # blocking the run, so a missing tool degrades the review rather than
+          # failing it.
+          puku-cli -p \
+            --permission-mode dontAsk \
+            --allowedTools "Read Grep Glob WebFetch WebSearch Bash(gh:*) Bash(git:*) Bash(cat:*) Bash(ls:*) Bash(make:*) Bash(cmake:*) Bash(npm:*) Bash(npx:*) Bash(yarn:*) Bash(pnpm:*) Bash(pip:*) Bash(python3:*) Bash(go:*) Bash(cargo:*) Bash(g++:*) Bash(gcc:*) Bash(clang++:*) Bash(clang:*) Bash(cppcheck:*) Bash(shellcheck:*)" \
+            --output-format json \
+            --no-session-persistence \
+            --max-budget-usd 1.00 \
+            --model puku-ai-2.8 \
+            --effort low \
+            "$(cat review-prompt.md)" > review.json
+
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync("review.json", "utf8");
+            // puku-cli may emit banner/warning lines alongside the JSON payload,
+            // so locate the last top-level JSON object rather than parsing the whole file.
+            let data;
+            try {
+              const start = raw.lastIndexOf("\n{");
+              const candidates = [];
+              if (start !== -1) candidates.push(raw.slice(start + 1));
+              candidates.push(raw);
+              for (const c of candidates) {
+                try {
+                  const parsed = JSON.parse(c);
+                  if (parsed && typeof parsed === "object" && (parsed.type === "result" || "result" in parsed || parsed.is_error)) {
+                    data = parsed;
+                    break;
+                  }
+                } catch {}
+              }
+            } catch {}
+            if (!data) {
+              console.error("::error::Could not parse puku-cli output as JSON");
+              console.error(raw.slice(0, 2000));
+              process.exit(1);
+            }
+            if (data.is_error) {
+              console.error("::error::puku-cli reported an error: " + JSON.stringify(data.errors || data.result));
+              process.exit(1);
+            }
+            const body = (data.result || "").trim();
+            if (!body) {
+              console.error("::error::puku-cli returned an empty review");
+              process.exit(1);
+            }
+            fs.writeFileSync("review.md", body);
+            console.log("Review extracted, " + body.length + " chars");
+            const verdict = body.includes("VERDICT: DO NOT MERGE") ? "DO NOT MERGE" : "MERGE";
+            fs.writeFileSync("verdict.txt", verdict);
+            console.log("Verdict: " + verdict);
+          '
+
+      - name: Post review comment
+        if: ${{ steps.review.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "<!-- puku-pr-review -->"
+            echo ""
+            cat review.md
+            echo ""
+            echo "---"
+            echo ""
+            echo "_Reviewed by [puku-cli](https://puku.sh) · verdict: **$(cat verdict.txt)**_"
+          } > comment.md
+
+          gh pr comment "$PR_NUMBER" --body-file comment.md
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "### PR Review"
+            echo ""
+            if [ -f review.md ]; then
+              echo "**Verdict: $(cat verdict.txt)**"
+              echo ""
+              cat review.md
+            else
+              echo "Review did not complete. See the workflow log for details."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
