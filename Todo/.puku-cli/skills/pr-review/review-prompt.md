@@ -97,6 +97,9 @@ A latent defect that **no current code path can reach** is **Low**, not High —
 say so in the finding. A latent defect that a small, plausible change could
 reach is **Medium**.
 
+
+
+
 ### Confirmed vs Plausible
 
 - **Confirmed** — you can point to the exact code path that produces the wrong
