@@ -2,6 +2,14 @@
 
 All notable changes to the Todo app. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.4.0] - 2026-12-05
+
+### Features
+- Add the `/pr-review` skill, the shared review prompt it hands to puku-cli, and the GitHub Actions workflow that reviews every pull request touching the Todo app and posts the report as a PR comment (544fad2)
+
+### Other
+- Add GitHub Actions workflows (084da5b)
+
 ## [0.3.0] - 2026-12-01
 
 ### Features
