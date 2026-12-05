@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: true
+
+      - name: Conventional Changelog Action
+        id: changelog
+        uses: TriPSs/conventional-changelog-action@v6
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          skip-commit: 'true'
+          skip-version-file: 'true'
+          git-push: 'true'
+          tag-prefix: 'v'
+          fallback-version: '0.1.0'
+          skip-on-empty: 'true'
+
+      - name: Create draft release
+        if: ${{ steps.changelog.outputs.skipped == 'false' && steps.changelog.outputs.tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.changelog.outputs.tag }}
+          name: ${{ steps.changelog.outputs.tag }}
+          body: ${{ steps.changelog.outputs.clean_changelog }}
+          draft: true
+          prerelease: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summary
+        if: ${{ steps.changelog.outputs.skipped == 'false' && steps.changelog.outputs.tag != '' }}
+        run: |
+          echo "### Draft release \`${{ steps.changelog.outputs.tag }}\` created" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.changelog.outputs.clean_changelog }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary - no release
+        if: ${{ steps.changelog.outputs.skipped == 'true' || steps.changelog.outputs.tag == '' }}
+        run: |
+          echo "### No release created" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "No conventional commits found since the last release tag." >> "$GITHUB_STEP_SUMMARY"

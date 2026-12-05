@@ -345,3 +345,25 @@ Use Case:
 # Github right permission
 
 Settings --> Action --> general --> Allow all actions
+
+
+# GitHub triggers
+
+pull_request        # PR review
+issues.opened       # triage
+push                # lint/test
+workflow_dispatch   # manual run
+schedule            # cron job
+
+# can you please create a pr review workflow which will use claude code to review the pr and it will comment there what it understands. and, also recommend if should i merge it or not.
+
+
+# 4.3 Github Action
+
+Settings --> Secret and Varriable --> Access Key --> then new repository secret
+
+<!--  -->
+
+is it only taking PR code changes and claude.md file or whole codebase? i don't want it burn so many token
+
+<!--  -->
