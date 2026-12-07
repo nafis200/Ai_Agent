@@ -135,6 +135,14 @@ function updateDocsChangelog(version) {
     const insertAt = entryEnd === -1 ? end : existingIndex + 1 + entryEnd
 
     lines.splice(insertAt, entryEnd === -1 ? 0 : 1, ...bullets)
+
+    // The bullets have to be separated from the next heading by a blank line.
+    // Without it the Markdown renders the heading as part of the list, and
+    // `mkdocs build --strict` does not complain about it.
+    const nextHeading = insertAt + bullets.length + (entryEnd === -1 ? 0 : 1)
+    if (lines[nextHeading] !== undefined && lines[nextHeading].startsWith('## ') && lines[nextHeading - 1] !== '') {
+      lines.splice(nextHeading, 0, '')
+    }
   } else {
     // A new entry goes right below the "# Changelog" heading, separated from it
     // and from the entry below by a blank line. The blank line that follows the

@@ -6,6 +6,11 @@
 - Added the GitHub issue templates under `.github/ISSUE_TEMPLATE/`, the issue-triage workflow and the Todo release workflow.
 - The PR review workflow now reports which step failed instead of failing on a JSON parse error.
 
+- Record the .env git-ignore and the new CI workflows.
+- Ci: add issue triage, release and issue-template workflows.
+- Add new feature.
+- App version is now `0.5.0`.
+
 ## 2026-12-01
 
 - The Add button (`.add-btn`) is now pink/magenta (`--add-btn: #ec4899`, hover `--add-btn-hover: #db2777`) in both the dark and light themes.
