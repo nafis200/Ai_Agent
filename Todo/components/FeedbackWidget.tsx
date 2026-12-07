@@ -11,6 +11,10 @@ const CATEGORIES = [
 
 // github
 
+// {
+  // data: nafis 500 26
+// }
+
 type Category = (typeof CATEGORIES)[number]["id"];
 
 type Feedback = {

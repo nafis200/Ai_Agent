@@ -108,26 +108,71 @@ jobs:
         run: |
           set -euo pipefail
 
+          echo "::group::Step 1/6 — environment checks"
+
           if [ -z "${PUKU_API_KEY}" ]; then
             echo "::error::The PUKU_API_KEY secret is not set. Add it under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
+          echo "PUKU_API_KEY is set (length ${#PUKU_API_KEY})."
+
+          echo "Working directory: $(pwd)"
+          echo "PR_NUMBER=${PR_NUMBER:-<unset>}"
+          echo "HEAD_SHA=${HEAD_SHA:-<unset>} BASE_SHA=${BASE_SHA:-<unset>}"
+          echo "HEAD_REF=${HEAD_REF:-<unset>} BASE_REF=${BASE_REF:-<unset>}"
+
+          if ! command -v puku-cli >/dev/null 2>&1; then
+            echo "::error::puku-cli is not on PATH. The 'Install Puku CLI' step must run before this one."
+            exit 1
+          fi
+          echo "puku-cli binary: $(command -v puku-cli)"
+          puku-cli --version || echo "::warning::Could not read the puku-cli version."
+
+          echo "::endgroup::"
+
+          echo "::group::Step 2/6 — prompt template check"
 
           # The prompt lives in the project skill so the CI review and the
           # /pr-review skill produce the same kind of report.
           PROMPT_TEMPLATE="Todo/.puku-cli/skills/pr-review/review-prompt.md"
 
+          if [ ! -f "$PROMPT_TEMPLATE" ]; then
+            echo "::error::Prompt template not found at '$PROMPT_TEMPLATE'."
+            echo "::error::The review prompt must exist on the checked-out branch for the review to run."
+            echo "::error::Files under Todo/.puku-cli/skills/pr-review/ that are present:"
+            ls -la "$(dirname "$PROMPT_TEMPLATE")" || echo "::error::The directory itself does not exist."
+            echo "::error::Repository root listing:"
+            ls -la || true
+            exit 1
+          fi
+
+          if [ ! -r "$PROMPT_TEMPLATE" ]; then
+            echo "::error::Prompt template '$PROMPT_TEMPLATE' exists but is not readable."
+            exit 1
+          fi
+
+          echo "Prompt template found: $PROMPT_TEMPLATE ($(wc -c < "$PROMPT_TEMPLATE") bytes)"
+
+          echo "::endgroup::"
+
+          echo "::group::Step 3/6 — build the prompt"
+
           # Fill in the template placeholders with this PR's details. The
           # substitutions are done in Python rather than with sed, because a
           # PR title may contain characters that sed treats specially ("|" or
           # "&"), and those would corrupt the prompt.
-          PR_NUMBER="$PR_NUMBER" PR_TITLE="$PR_TITLE" HEAD_SHA="$HEAD_SHA" \
-          BASE_SHA="$BASE_SHA" HEAD_REF="$HEAD_REF" BASE_REF="$BASE_REF" \
-          TEMPLATE="$PROMPT_TEMPLATE" python3 - <<'PY' > prompt.md
-          import os
+          if ! PR_NUMBER="$PR_NUMBER" PR_TITLE="$PR_TITLE" HEAD_SHA="$HEAD_SHA" \
+            BASE_SHA="$BASE_SHA" HEAD_REF="$HEAD_REF" BASE_REF="$BASE_REF" \
+            TEMPLATE="$PROMPT_TEMPLATE" python3 - <<'PY' > prompt.md
+          import os, sys
 
-          with open(os.environ["TEMPLATE"]) as fh:
-              prompt = fh.read()
+          template = os.environ["TEMPLATE"]
+          try:
+              with open(template) as fh:
+                  prompt = fh.read()
+          except OSError as exc:
+              print(f"::error::Could not read the prompt template '{template}': {exc}", file=sys.stderr)
+              sys.exit(1)
 
           for key in (
               "PR_NUMBER", "PR_TITLE", "HEAD_SHA",
@@ -137,27 +182,80 @@ jobs:
 
           print(prompt)
           PY
+          then
+            echo "::error::Failed to build the review prompt from '$PROMPT_TEMPLATE'."
+            exit 1
+          fi
+
+          if [ ! -s prompt.md ]; then
+            echo "::error::The generated prompt.md is empty. The template was probably empty or the substitution failed."
+            exit 1
+          fi
+
+          echo "prompt.md generated ($(wc -c < prompt.md) bytes)."
+
+          echo "::endgroup::"
+
+          echo "::group::Step 4/6 — run puku-cli"
 
           # The agent runs git diff, npx tsc and npm audit, so it needs
           # permission to run Bash without prompting.
+          #
+          # puku-cli prints a sandbox notice on stderr and the result JSON on
+          # stdout. The exit status is checked explicitly so a CLI failure
+          # produces a clear diagnostic instead of a downstream JSON parse
+          # error.
+          set +e
           puku-cli -p \
             --model puku-ai-2.8 \
             --agent code-reviewer \
             --permission-mode bypassPermissions \
             --output-format json \
             "$(cat prompt.md)" > raw.json
+          CLI_EXIT=$?
+          set -e
 
-          # puku-cli prints a sandbox notice on stderr and the result JSON on
-          # stdout. Pull the report out of the JSON `result` field.
-          #
-          # The error message goes to stderr and the exit status is non-zero,
-          # so a failed review stops the step instead of posting an empty
-          # comment.
-          python3 - <<'PY' > review.md
+          echo "puku-cli exit code: $CLI_EXIT"
+          echo "raw.json size: $(wc -c < raw.json) bytes"
+
+          if [ "$CLI_EXIT" -ne 0 ]; then
+            echo "::error::puku-cli failed with exit code $CLI_EXIT."
+            echo "::error::Raw puku-cli stdout follows."
+            cat raw.json || true
+            echo "::error::End of raw puku-cli stdout."
+            exit "$CLI_EXIT"
+          fi
+
+          echo "::endgroup::"
+
+          echo "::group::Step 5/6 — parse the puku-cli output"
+
+          # Pull the report out of the JSON `result` field. A parse failure
+          # prints the raw output, because a malformed payload is almost
+          # always a banner, a warning or a partial write, and the raw text is
+          # the only way to see what the CLI actually emitted.
+          if ! python3 - <<'PY' > review.md
           import json, sys
 
-          with open("raw.json") as fh:
-              data = json.load(fh)
+          try:
+              with open("raw.json") as fh:
+                  raw = fh.read()
+          except OSError as exc:
+              print(f"::error::Could not read raw.json: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          if not raw.strip():
+              print("::error::puku-cli produced no output (raw.json is empty).", file=sys.stderr)
+              sys.exit(1)
+
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"::error::Could not parse the puku-cli output as JSON: {exc}", file=sys.stderr)
+              print("::error::Raw output follows:", file=sys.stderr)
+              print(raw, file=sys.stderr)
+              print("::error::End of raw output.", file=sys.stderr)
+              sys.exit(1)
 
           if data.get("is_error"):
               message = (data.get("result") or "").strip()
@@ -170,18 +268,36 @@ jobs:
                       "invalid, expired or not set. Create a long-lived token with "
                       "`puku-cli setup-token` and update the repository secret."
                   )
-              print(f"puku-cli reported an error: {message}", file=sys.stderr)
+              print(f"::error::puku-cli reported an error: {message}", file=sys.stderr)
               sys.exit(1)
 
           report = (data.get("result") or "").strip()
           if not report:
-              print("puku-cli returned an empty review.", file=sys.stderr)
+              print("::error::puku-cli returned an empty review.", file=sys.stderr)
+              print("::error::Raw output follows:", file=sys.stderr)
+              print(raw, file=sys.stderr)
+              print("::error::End of raw output.", file=sys.stderr)
               sys.exit(1)
 
           print(report)
           PY
+          then
+            echo "::error::Could not extract the review report from the puku-cli output."
+            exit 1
+          fi
+
+          if [ ! -s review.md ]; then
+            echo "::error::review.md is empty after parsing."
+            exit 1
+          fi
+
+          echo "review.md generated ($(wc -c < review.md) bytes)."
+
+          echo "::endgroup::"
 
           cat review.md
+
+          echo "::group::Step 6/6 — derive the verdict"
 
           # The verdict is recomputed from the findings rather than taken from
           # the model's own "### Verdict" line. The model is asked to apply the
@@ -191,11 +307,15 @@ jobs:
           #
           # Findings look like:
           #   1. **[Bug]** · High · Confirmed
-          VERDICT=$(python3 - <<'PY'
+          if ! VERDICT=$(python3 - <<'PY'
           import re, sys
 
-          with open("review.md") as fh:
-              report = fh.read()
+          try:
+              with open("review.md") as fh:
+                  report = fh.read()
+          except OSError as exc:
+              print(f"::error::Could not read review.md: {exc}", file=sys.stderr)
+              sys.exit(1)
 
           # Only the findings section decides the verdict.
           match = re.search(r"^### Findings\s*$(.*?)(?=^### |\Z)", report, re.M | re.S)
@@ -225,12 +345,19 @@ jobs:
 
           print(verdict)
           PY
-          )
-
-          if [ -z "$VERDICT" ]; then
+          ); then
             echo "::error::Could not determine a verdict from the review."
             exit 1
           fi
+
+          if [ -z "$VERDICT" ]; then
+            echo "::error::Could not determine a verdict from the review (empty verdict)."
+            exit 1
+          fi
+
+          echo "Verdict: $VERDICT"
+
+          echo "::endgroup::"
 
           echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
 

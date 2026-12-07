@@ -1,0 +1,727 @@
+# Triages new GitHub issues with Puku CLI.
+#
+# When an issue is opened it:
+#   1. collects the issue body, the existing open issues and the repo labels,
+#   2. runs `puku-cli -p` (headless) with the project's `issue-triager` agent,
+#   3. applies the type/area/priority labels it decided on, and
+#   4. posts a triage comment — or asks for more info, or closes the issue as
+#      stale, duplicate or wontfix.
+#
+# The triage is done by Puku CLI, not by a GitHub-hosted model: the CLI is
+# installed from npm and authenticated with the PUKU_API_KEY secret.
+#
+# Required repository secret:
+#   PUKU_API_KEY  a long-lived Puku API token.
+#                 Create one with `puku-cli setup-token` (needs a Puku
+#                 subscription) and add it under
+#                 Settings -> Secrets and variables -> Actions.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to triage (blank = the issue that triggered this run)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+# One triage per issue. A re-run of the same issue cancels the older run, so a
+# reopened issue is not triaged twice at the same time.
+#
+# The key is the same for both triggers — `inputs.issue_number` first, then
+# the event's issue number — so a manual dispatch and an `issues.opened` run
+# for the same issue land in the same group and cannot run concurrently.
+concurrency:
+  group: issue-triage-${{ inputs.issue_number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The agent reads the app source to tell a real defect from a
+          # misunderstanding of how the app works.
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Puku CLI
+        run: npm install -g @puku/puku-cli
+
+      - name: Collect issue context
+        id: ctx
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+
+          ISSUE_NUMBER="${INPUT_ISSUE_NUMBER:-${EVENT_ISSUE_NUMBER}}"
+          if [ -z "$ISSUE_NUMBER" ]; then
+            echo "No issue number could be resolved." >&2
+            exit 1
+          fi
+
+          # `gh issue view` needs the number as an argument, and the JSON it
+          # returns carries the body, labels and comments.
+          gh issue view "$ISSUE_NUMBER" --json number,title,body,author,url,labels,comments,createdAt,state > issue.json
+          cat issue.json
+
+          # The issue text is attacker-controlled, so it must never be written
+          # to $GITHUB_OUTPUT as a bare `key=value`. A multi-line body would
+          # be split across several output keys, and a body containing a line
+          # like `number=999` would inject an output that redirects the whole
+          # workflow to a different issue.
+          #
+          # The heredoc form is the runner's supported multi-line encoding:
+          # the runner reads everything up to the delimiter as the value of
+          # the preceding key.
+          #
+          # The delimiter must be random. A fixed delimiter can be defeated:
+          # a body containing the literal delimiter string ends the heredoc
+          # early, and the runner then parses the rest of the body as normal
+          # `key=value` outputs. A random delimiter cannot be guessed by the
+          # person who wrote the issue.
+          DELIM="EOF_$(openssl rand -hex 16)"
+
+          {
+            echo "number<<${DELIM}"
+            jq -r '.number' issue.json
+            echo "${DELIM}"
+
+            echo "title<<${DELIM}"
+            jq -r '.title // ""' issue.json
+            echo "${DELIM}"
+
+            echo "author<<${DELIM}"
+            jq -r '.author.login // ""' issue.json
+            echo "${DELIM}"
+
+            echo "created_at<<${DELIM}"
+            jq -r '.createdAt // ""' issue.json
+            echo "${DELIM}"
+
+            echo "body<<${DELIM}"
+            jq -r '.body // ""' issue.json
+            echo "${DELIM}"
+
+            echo "labels<<${DELIM}"
+            jq -r '[.labels[].name] | join(", ")' issue.json
+            echo "${DELIM}"
+
+            echo "comments<<${DELIM}"
+            jq -r '[.comments[] | "[\(.author.login) @ \(.createdAt)]\n\(.body)"] | join("\n\n")' issue.json
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+          # Age in days, used for the stale rule.
+          CREATED_AT="$(jq -r .createdAt issue.json)"
+          AGE_DAYS=$(python3 -c "
+          import datetime, sys
+          created = datetime.datetime.fromisoformat('$CREATED_AT'.replace('Z', '+00:00'))
+          now = datetime.datetime.now(datetime.timezone.utc)
+          print(max(0, (now - created).days))
+          ")
+          echo "age_days=${AGE_DAYS}" >> "$GITHUB_OUTPUT"
+          echo "Issue age: ${AGE_DAYS} days"
+
+          # The currently open issues, for duplicate detection. Bodies are
+          # trimmed to the first few lines — a hundred full bodies would bury
+          # the issue being triaged.
+          gh issue list --state open --limit 100 \
+            --json number,title,body,labels,createdAt > open.json
+
+          jq -r '.[] | "### #\(.number) — \(.title)\n\n\((.body // "") | split("\n") | map(select(length > 0)) | .[0:5] | join("\n"))\n"' \
+            open.json > open_issues.md || true
+
+          echo "Open issues collected: $(jq 'length' open.json)"
+
+      - name: Ensure the triage labels exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # `gh issue edit --add-label` fails if the label does not exist, so
+          # the standard set is created up front. Existing labels are left
+          # alone.
+          declare -A LABELS=(
+            [bug]="d73a4a"
+            [feature]="a2eeef"
+            [question]="d876e3"
+            [duplicate]="cfd3d7"
+            [ui]="1d76db"
+            [theme]="5319e7"
+            [todo-list]="0e8a16"
+            [feedback]="fbca04"
+            [accessibility]="7057ff"
+            [build]="b60205"
+            [docs]="0075ca"
+            [performance]="f9d0c4"
+            [needs-info]="ededed"
+            [stale]="ededed"
+            [wontfix]="ededed"
+            [good-first-issue]="7057ff"
+            [priority-critical]="b60205"
+            [priority-high]="d93f0b"
+            [priority-medium]="fbca04"
+            [priority-low]="0e8a16"
+          )
+
+          # The existing labels are fetched with a high enough limit that the
+          # 21 names above are not missed. A repository with more labels than
+          # that is not expected, but the check is against the names that
+          # matter rather than against the full list.
+          EXISTING=$(gh label list --limit 500 --json name --jq '.[].name')
+
+          for name in "${!LABELS[@]}"; do
+            if printf '%s\n' "$EXISTING" | grep -qxF "$name"; then
+              continue
+            fi
+
+            echo "Creating label: $name"
+            # `gh label create` fails if the label already exists. That is
+            # fine and is not an error, but a permissions failure is — so the
+            # error is inspected rather than swallowed.
+            if ! OUT=$(gh label create "$name" --color "${LABELS[$name]}" --description "Added by the Puku CLI issue triage" 2>&1); then
+              if printf '%s' "$OUT" | grep -qi 'already exists'; then
+                echo "  already exists, skipping"
+              else
+                echo "::error::Could not create the '$name' label: $OUT"
+                exit 1
+              fi
+            fi
+          done
+
+      - name: Build the triage prompt
+        env:
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+          ISSUE_TITLE: ${{ steps.ctx.outputs.title }}
+          ISSUE_AUTHOR: ${{ steps.ctx.outputs.author }}
+          ISSUE_CREATED_AT: ${{ steps.ctx.outputs.created_at }}
+          ISSUE_AGE_DAYS: ${{ steps.ctx.outputs.age_days }}
+          ISSUE_LABELS: ${{ steps.ctx.outputs.labels }}
+          ISSUE_BODY: ${{ steps.ctx.outputs.body }}
+          ISSUE_COMMENTS: ${{ steps.ctx.outputs.comments }}
+          TEMPLATE: Todo/.puku-cli/skills/issue-triage/triage-prompt.md
+        run: |
+          set -euo pipefail
+
+          if [ ! -f "$TEMPLATE" ]; then
+            echo "::error::Prompt template not found at '$TEMPLATE'."
+            exit 1
+          fi
+
+          # The substitutions are done in Python rather than with sed, because
+          # an issue title or body may contain characters that sed treats
+          # specially ("|" or "&"), and those would corrupt the prompt.
+          if ! ISSUE_NUMBER="$ISSUE_NUMBER" ISSUE_TITLE="$ISSUE_TITLE" \
+            ISSUE_AUTHOR="$ISSUE_AUTHOR" ISSUE_CREATED_AT="$ISSUE_CREATED_AT" \
+            ISSUE_AGE_DAYS="$ISSUE_AGE_DAYS" ISSUE_LABELS="$ISSUE_LABELS" \
+            ISSUE_BODY="$ISSUE_BODY" ISSUE_COMMENTS="$ISSUE_COMMENTS" \
+            OPEN_ISSUES="$(cat open_issues.md)" \
+            TEMPLATE="$TEMPLATE" python3 - <<'PY' > prompt.md
+          import os, sys
+
+          template = os.environ["TEMPLATE"]
+          try:
+              with open(template) as fh:
+                  prompt = fh.read()
+          except OSError as exc:
+              print(f"::error::Could not read the prompt template '{template}': {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          # The template wraps the prompt in a text code fence. The fence is
+          # stripped so the agent receives the raw prompt.
+          if "```text" in prompt:
+              prompt = prompt.split("```text", 1)[1].rsplit("```", 1)[0].strip()
+
+          for key in (
+              "ISSUE_NUMBER", "ISSUE_TITLE", "ISSUE_AUTHOR",
+              "ISSUE_CREATED_AT", "ISSUE_AGE_DAYS", "ISSUE_LABELS",
+              "ISSUE_BODY", "ISSUE_COMMENTS", "OPEN_ISSUES",
+          ):
+              prompt = prompt.replace(f"<{key}>", os.environ.get(key, "") or "(none)")
+
+          print(prompt)
+          PY
+          then
+            echo "::error::Failed to build the triage prompt from '$TEMPLATE'."
+            exit 1
+          fi
+
+          if [ ! -s prompt.md ]; then
+            echo "::error::The generated prompt.md is empty."
+            exit 1
+          fi
+
+          echo "prompt.md generated ($(wc -c < prompt.md) bytes)."
+
+      - name: Run the triage
+        id: triage
+        env:
+          PUKU_API_KEY: ${{ secrets.PUKU_API_KEY }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+        run: |
+          set -euo pipefail
+
+          echo "::group::Step 1/4 — environment checks"
+
+          if [ -z "${PUKU_API_KEY}" ]; then
+            echo "::error::The PUKU_API_KEY secret is not set. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "PUKU_API_KEY is set (length ${#PUKU_API_KEY})."
+
+          if ! command -v puku-cli >/dev/null 2>&1; then
+            echo "::error::puku-cli is not on PATH. The 'Install Puku CLI' step must run before this one."
+            exit 1
+          fi
+          puku-cli --version || echo "::warning::Could not read the puku-cli version."
+
+          echo "::endgroup::"
+
+          echo "::group::Step 2/4 — run puku-cli"
+
+          # The agent reads the app source, so it needs permission to run Bash
+          # without prompting. It is read-only by instruction.
+          #
+          # puku-cli prints a sandbox notice on stderr and the result JSON on
+          # stdout. The exit status is checked explicitly so a CLI failure
+          # produces a clear diagnostic instead of a downstream JSON parse
+          # error.
+          set +e
+          puku-cli -p \
+            --model puku-ai-2.8 \
+            --agent issue-triager \
+            --permission-mode bypassPermissions \
+            --output-format json \
+            "$(cat prompt.md)" > raw.json
+          CLI_EXIT=$?
+          set -e
+
+          echo "puku-cli exit code: $CLI_EXIT"
+
+          if [ "$CLI_EXIT" -ne 0 ]; then
+            echo "::error::puku-cli failed with exit code $CLI_EXIT."
+            cat raw.json || true
+            exit "$CLI_EXIT"
+          fi
+
+          echo "::endgroup::"
+
+          echo "::group::Step 3/4 — parse the triage decision"
+
+          # The agent's answer is itself a JSON object, so the CLI's `result`
+          # field is a JSON string containing JSON — it is parsed twice.
+          if ! python3 - <<'PY' > decision.json
+          import json, os, re, sys
+
+
+          def _json_candidates(text):
+              """Yield the possible JSON objects in the agent's answer.
+
+              The agent sometimes answers with a bare JSON object, sometimes
+              with the object in a code fence, and sometimes with prose
+              around the object. Each shape is tried in turn.
+              """
+              # 1. The whole answer.
+              yield text
+
+              # 2. Each fenced block, in order.
+              for block in re.findall(r"```(?:json)?\s*(.*?)```", text, re.S):
+                  yield block.strip()
+
+              # 3. Every balanced {...} span, longest first, so the outermost
+              #    object wins over a nested one.
+              spans = []
+              for start in (i for i, ch in enumerate(text) if ch == "{"):
+                  depth = 0
+                  in_string = False
+                  escaped = False
+                  for i in range(start, len(text)):
+                      ch = text[i]
+                      if in_string:
+                          if escaped:
+                              escaped = False
+                          elif ch == "\\":
+                              escaped = True
+                          elif ch == '"':
+                              in_string = False
+                          continue
+                      if ch == '"':
+                          in_string = True
+                      elif ch == "{":
+                          depth += 1
+                      elif ch == "}":
+                          depth -= 1
+                          if depth == 0:
+                              spans.append(text[start:i + 1])
+                              break
+              for span in sorted(spans, key=len, reverse=True):
+                  yield span
+
+
+          try:
+              with open("raw.json") as fh:
+                  raw = fh.read()
+          except OSError as exc:
+              print(f"::error::Could not read raw.json: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          if not raw.strip():
+              print("::error::puku-cli produced no output (raw.json is empty).", file=sys.stderr)
+              sys.exit(1)
+
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"::error::Could not parse the puku-cli output as JSON: {exc}", file=sys.stderr)
+              print(raw, file=sys.stderr)
+              sys.exit(1)
+
+          if data.get("is_error"):
+              message = (data.get("result") or "").strip()
+              if "not logged in" in message.lower():
+                  message = (
+                      "Puku CLI could not authenticate. The PUKU_API_KEY secret is "
+                      "invalid, expired or not set. Create a long-lived token with "
+                      "`puku-cli setup-token` and update the repository secret."
+                  )
+              print(f"::error::puku-cli reported an error: {message}", file=sys.stderr)
+              sys.exit(1)
+
+          result = (data.get("result") or "").strip()
+          if not result:
+              print("::error::puku-cli returned an empty result.", file=sys.stderr)
+              sys.exit(1)
+
+          # The agent sometimes wraps its JSON in a code fence, and sometimes
+          # prefixes it with prose ("The source confirms ..."). The JSON
+          # object is extracted rather than assumed to be the whole answer,
+          # so a preamble does not break the parse.
+          #
+          # Every required key must be present, so a fragment nested inside a
+          # larger object is never mistaken for the decision itself.
+          required_keys = {"type", "priority", "action", "comment", "labels"}
+          decision = None
+          for candidate in _json_candidates(result):
+              try:
+                  parsed = json.loads(candidate)
+              except json.JSONDecodeError:
+                  continue
+              if isinstance(parsed, dict) and required_keys <= parsed.keys():
+                  decision = parsed
+                  break
+
+          if decision is None:
+              print("::error::Could not find a triage decision JSON object in the puku-cli output.", file=sys.stderr)
+              print(result, file=sys.stderr)
+              sys.exit(1)
+
+          # The decision is validated against the allowed values before
+          # anything is posted, so a malformed decision cannot make the
+          # workflow close an issue by accident.
+          allowed_types = {"bug", "feature", "question", "duplicate"}
+          allowed_priorities = {"critical", "high", "medium", "low"}
+          allowed_actions = {
+              "comment", "request-info",
+              "close-stale", "close-duplicate", "close-wontfix",
+          }
+
+          itype = decision.get("type")
+          priority = decision.get("priority")
+          action = decision.get("action")
+
+          if itype not in allowed_types:
+              print(f"::error::Invalid type in the triage decision: {itype!r}", file=sys.stderr)
+              sys.exit(1)
+          if priority not in allowed_priorities:
+              print(f"::error::Invalid priority in the triage decision: {priority!r}", file=sys.stderr)
+              sys.exit(1)
+          if action not in allowed_actions:
+              print(f"::error::Invalid action in the triage decision: {action!r}", file=sys.stderr)
+              sys.exit(1)
+
+          labels = decision.get("labels")
+          if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
+              print("::error::The triage decision's labels must be a list of strings.", file=sys.stderr)
+              sys.exit(1)
+
+          # The model decides the labels, but it does not get to invent them.
+          # A label outside the allowed set is dropped, and the workflow-owned
+          # labels are derived from the action rather than taken from the
+          # model, so a hallucinated `wontfix` on a `comment` action is never
+          # applied.
+          allowed_labels = {
+              "bug", "feature", "question",
+              "ui", "theme", "todo-list", "feedback", "accessibility",
+              "build", "docs", "performance",
+              "good-first-issue",
+          }
+          workflow_labels = {"needs-info", "stale", "wontfix", "duplicate"}
+
+          dropped = [l for l in labels if l not in allowed_labels]
+          labels = [l for l in labels if l in allowed_labels]
+
+          questions = decision.get("questions") or []
+          if not isinstance(questions, list):
+              print("::error::The triage decision's questions must be a list.", file=sys.stderr)
+              sys.exit(1)
+
+          duplicate_of = decision.get("duplicate_of")
+          if action == "close-duplicate":
+              # A duplicate close is only ever valid for a duplicate.
+              if itype != "duplicate":
+                  print("::error::A close-duplicate decision must have type 'duplicate', got {itype!r}.".format(itype=itype), file=sys.stderr)
+                  sys.exit(1)
+              # The original issue must be named and must look like an issue
+              # number, so a close can never happen without a reference.
+              if not isinstance(duplicate_of, int) or duplicate_of <= 0:
+                  print("::error::A close-duplicate decision needs a positive integer duplicate_of issue number.", file=sys.stderr)
+                  sys.exit(1)
+              # The decision must not point at the issue being triaged.
+              try:
+                  current_number = int(os.environ.get("ISSUE_NUMBER", "") or 0)
+              except ValueError:
+                  current_number = 0
+              if current_number and duplicate_of == current_number:
+                  print("::error::A close-duplicate decision cannot point at the issue being triaged.", file=sys.stderr)
+                  sys.exit(1)
+          elif duplicate_of is not None:
+              duplicate_of = None
+
+          # The type label is always applied, whatever the model returned.
+          if itype not in labels:
+              labels.insert(0, itype)
+
+          # The priority label is derived from the priority, so the priority
+          # is always visible on the issue.
+          priority_label = f"priority-{priority}"
+          labels.append(priority_label)
+
+          # The workflow-owned labels follow the action, so they can never
+          # disagree with it.
+          if action == "request-info":
+              labels.append("needs-info")
+          elif action == "close-stale":
+              labels.append("stale")
+          elif action == "close-wontfix":
+              labels.append("wontfix")
+          elif action == "close-duplicate":
+              labels.append("duplicate")
+
+          # Duplicates are removed while keeping the order.
+          seen = set()
+          labels = [l for l in labels if not (l in seen or seen.add(l))]
+
+          decision["labels"] = labels
+          decision["duplicate_of"] = duplicate_of
+          print(json.dumps(decision))
+          PY
+          then
+            echo "::error::Could not extract the triage decision from the puku-cli output."
+            exit 1
+          fi
+
+          if [ ! -s decision.json ]; then
+            echo "::error::decision.json is empty after parsing."
+            exit 1
+          fi
+
+          echo "Triage decision:"
+          jq . decision.json
+
+          # The labels are model-controlled, so they are written with the
+          # heredoc form too. A label containing a newline would otherwise
+          # truncate the value and leak a stray output. The delimiter is
+          # random for the same reason as in the context step.
+          DELIM="EOF_$(openssl rand -hex 16)"
+
+          {
+            echo "type<<${DELIM}"
+            jq -r '.type' decision.json
+            echo "${DELIM}"
+
+            echo "priority<<${DELIM}"
+            jq -r '.priority' decision.json
+            echo "${DELIM}"
+
+            echo "action<<${DELIM}"
+            jq -r '.action' decision.json
+            echo "${DELIM}"
+
+            echo "labels<<${DELIM}"
+            jq -r '.labels | join(",")' decision.json
+            echo "${DELIM}"
+
+            echo "duplicate_of<<${DELIM}"
+            jq -r '.duplicate_of // "" | tostring' decision.json
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "::endgroup::"
+
+          echo "::group::Step 4/4 — write the comment"
+
+          # The comment body is written to a file so it can be posted with
+          # --body-file, which avoids shell quoting problems with Markdown.
+          if ! python3 - <<'PY' > comment.md
+          import json, sys
+
+          with open("decision.json") as fh:
+              decision = json.load(fh)
+
+          body = (decision.get("comment") or "").strip()
+          if not body:
+              print("::error::The triage decision has no comment body.", file=sys.stderr)
+              sys.exit(1)
+
+          print(body)
+          PY
+          then
+            echo "::error::Could not write the comment body."
+            exit 1
+          fi
+
+          echo "comment.md generated ($(wc -c < comment.md) bytes)."
+
+          echo "::endgroup::"
+
+      - name: Apply the labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+          LABELS: ${{ steps.triage.outputs.labels }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$LABELS" ]; then
+            echo "No labels to apply."
+            exit 0
+          fi
+
+          echo "Applying labels: $LABELS"
+          gh issue edit "$ISSUE_NUMBER" --add-label "$LABELS"
+
+      - name: Post the triage comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+        run: |
+          set -euo pipefail
+
+          gh issue comment "$ISSUE_NUMBER" --body-file comment.md
+
+      - name: Close the issue
+        if: >-
+          contains(fromJSON('["close-stale","close-duplicate","close-wontfix"]'),
+                   steps.triage.outputs.action)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+          ISSUE_AUTHOR: ${{ steps.ctx.outputs.author }}
+          ISSUE_COMMENTS: ${{ steps.ctx.outputs.comments }}
+          ACTION: ${{ steps.triage.outputs.action }}
+          DUPLICATE_OF: ${{ steps.triage.outputs.duplicate_of }}
+          PRIORITY: ${{ steps.triage.outputs.priority }}
+          AGE_DAYS: ${{ steps.ctx.outputs.age_days }}
+          ISSUE_LABELS: ${{ steps.ctx.outputs.labels }}
+        run: |
+          set -euo pipefail
+
+          case "$ACTION" in
+            close-duplicate)
+              if ! printf '%s' "$DUPLICATE_OF" | grep -qxE '[0-9]+'; then
+                echo "::error::close-duplicate needs the original issue number, got '$DUPLICATE_OF'."
+                exit 1
+              fi
+              if [ "$DUPLICATE_OF" = "$ISSUE_NUMBER" ]; then
+                echo "::error::Refusing to close issue #$ISSUE_NUMBER as a duplicate of itself."
+                exit 1
+              fi
+              # The comment must name the original issue, so a closed issue
+              # always points at what it duplicates. The match is on a whole
+              # issue number, so "#1" does not match "#12".
+              if ! grep -qE "(^|[^0-9])#${DUPLICATE_OF}([^0-9]|$)" comment.md; then
+                echo "::error::The duplicate comment does not reference #$DUPLICATE_OF."
+                echo "::error::Refusing to close the issue without naming the original."
+                exit 1
+              fi
+              gh issue close "$ISSUE_NUMBER" --reason "duplicate"
+              ;;
+            close-stale)
+              # The 60-day rule is enforced here, not just in the prompt, so
+              # the workflow cannot close a recent issue as stale.
+              if [ "${AGE_DAYS:-0}" -lt 60 ]; then
+                echo "::error::Refusing to close issue #$ISSUE_NUMBER as stale: it is only ${AGE_DAYS:-0} days old."
+                exit 1
+              fi
+              # An issue already waiting on the reporter is not abandoned.
+              if printf '%s' "$ISSUE_LABELS" | grep -qE '(^|,)needs-info(,|$)'; then
+                echo "::error::Refusing to close issue #$ISSUE_NUMBER as stale: it is labelled needs-info."
+                exit 1
+              fi
+              # An issue the author has commented on since opening is still
+              # being discussed, not abandoned.
+              if [ -n "$ISSUE_AUTHOR" ] && printf '%s' "$ISSUE_COMMENTS" | grep -qF "[$ISSUE_AUTHOR @"; then
+                echo "::error::Refusing to close issue #$ISSUE_NUMBER as stale: the author has commented on it."
+                exit 1
+              fi
+              # A serious defect that nobody replied to gets a nudge, not a
+              # close. Stale closing is for abandoned reports.
+              case "$PRIORITY" in
+                critical|high)
+                  echo "::error::Refusing to close issue #$ISSUE_NUMBER as stale: it is a $PRIORITY priority defect."
+                  echo "::error::Post a nudge instead of closing it."
+                  exit 1
+                  ;;
+              esac
+              gh issue close "$ISSUE_NUMBER" --reason "not planned"
+              ;;
+            close-wontfix)
+              gh issue close "$ISSUE_NUMBER" --reason "not planned"
+              ;;
+            *)
+              echo "Nothing to close (action: $ACTION)."
+              ;;
+          esac
+
+      - name: Summarise the triage
+        env:
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.number }}
+          ISSUE_TITLE: ${{ steps.ctx.outputs.title }}
+          TYPE: ${{ steps.triage.outputs.type }}
+          PRIORITY: ${{ steps.triage.outputs.priority }}
+          ACTION: ${{ steps.triage.outputs.action }}
+          LABELS: ${{ steps.triage.outputs.labels }}
+        run: |
+          {
+            echo "### Puku CLI issue triage — issue #${ISSUE_NUMBER}"
+            echo ""
+            echo "**${ISSUE_TITLE}**"
+            echo ""
+            echo "| Field | Value |"
+            echo "|-------|-------|"
+            echo "| Type | \`${TYPE}\` |"
+            echo "| Priority | \`${PRIORITY}\` |"
+            echo "| Action | \`${ACTION}\` |"
+            echo "| Labels | ${LABELS} |"
+            echo ""
+            echo "_Triaged by [Puku CLI](https://puku.sh) · issue #${ISSUE_NUMBER}_"
+            echo ""
+            echo "#### Comment posted"
+            echo ""
+            cat comment.md
+          } >> "$GITHUB_STEP_SUMMARY"

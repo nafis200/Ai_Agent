@@ -3,6 +3,10 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 
+# Local environment files (may contain API keys)
+.env
+.env*.local
+
 # Claude Code personal settings and hook output
 .claude/settings.local.json
 .claude/hooks/prompt-log.txt

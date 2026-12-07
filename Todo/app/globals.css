@@ -11,6 +11,7 @@
   --add-btn: #ec4899;
   --add-btn-hover: #db2777;
   --toggle-bg: #2d3348;
+  --error: #f07178;
 }
 
 [data-theme="light"] {
@@ -25,6 +26,7 @@
   --add-btn: #ec4899;
   --add-btn-hover: #db2777;
   --toggle-bg: #e6e8f1;
+  --error: #c62f36;
 }
 
 * {
@@ -152,6 +154,76 @@ button:disabled {
 
 .add-btn:disabled {
   opacity: 0.6;
+}
+
+/* ---------- Search ---------- */
+
+.search-wrap {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.search-input {
+  width: 100%;
+  padding: 10px 32px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* Hide the browser's own clear button so only the styled one shows. */
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-input::-moz-search-clear {
+  display: none;
+}
+
+.search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--toggle-bg);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  transition: color 0.15s ease, background 0.2s ease;
+}
+
+.search-clear:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.status {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  animation: fade-up 0.3s ease-out both;
+}
+
+.status.error {
+  color: var(--error);
 }
 
 .list {

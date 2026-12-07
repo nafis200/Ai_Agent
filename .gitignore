@@ -1,0 +1,8 @@
+# Local environment files (may contain API keys)
+.env
+.env*.local
+
+# Other class projects — not part of this repository's tracked content
+class4/
+class5/
+private_test/

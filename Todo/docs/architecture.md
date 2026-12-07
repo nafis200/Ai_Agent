@@ -21,7 +21,7 @@ Todo/
 └── readme.md              # Short project intro with a link to the docs
 ```
 
-`.next/`, `node_modules/`, `next-env.d.ts` and `*.tsbuildinfo` are generated and git-ignored. There is also an `image.png` in the root that the code doesn't reference.
+`.next/`, `node_modules/`, `next-env.d.ts` and `*.tsbuildinfo` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
 
 ## How the pieces fit together
 

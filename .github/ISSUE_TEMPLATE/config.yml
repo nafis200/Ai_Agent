@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Todo app documentation
+    url: https://github.com/nafis200/Ai_Agent/tree/main/Todo/docs/
+    about: Check how the app is meant to behave before reporting it as a bug.
+  - name: Todo app source
+    url: https://github.com/nafis200/Ai_Agent/tree/main/Todo
+    about: Read the app source if you want to see how a feature works.

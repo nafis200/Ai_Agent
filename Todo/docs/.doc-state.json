@@ -1,18 +1,21 @@
 {
-  "updatedAt": "2026-11-30T09:21:20.259Z",
+  "updatedAt": "2026-12-07T09:21:24.566Z",
   "files": {
-    ".gitignore": "80834cb1744c1f18",
-    ".puku-cli/settings.local.json": "94368e9ed5e2718e",
-    ".puku-cli/skills/document-project/SKILL.md": "86048cfe4da50c44",
-    ".puku-cli/skills/document-project/scripts/doc-state.mjs": "58a5a0d0c281a37c",
-    "app/globals.css": "1ba51df14b81e5ca",
+    ".env": "51aff2edf84a587f",
+    ".github/workflows/hello-world.yml": "2e8bb6ff07e7e88d",
+    ".github/workflows/pr-review.yml": "12643513c8eadf91",
+    ".github/workflows/release.yml": "67f4b423dce3d357",
+    ".gitignore": "ddb4837d406d64de",
+    "app/globals.css": "81108c973f49a33d",
     "app/layout.tsx": "7a357d8e3be44cf4",
     "app/page.tsx": "8528e899e6ba3625",
-    "components/FeedbackWidget.tsx": "8ca483f843124009",
-    "components/TodoApp.tsx": "4a7c72b89b5985e8",
-    "mkdocs.yml": "5d47cf29c0aae943",
+    "components/FeedbackWidget.tsx": "ec87fece395896a7",
+    "components/TodoApp.tsx": "1aeb6af292f5743a",
+    "components/data.json": "cc771fba8fc881c0",
+    "mkdocs.yml": "148fcebd29d935de",
     "next.config.ts": "ab4c61f6ee100ae4",
-    "package.json": "35a43201ffa08a91",
+    "package.json": "a2272cd657ed62dc",
+    "public/data.json": "bcc12e328ffc13dc",
     "tsconfig.json": "f9231e4c2e6c7857"
   }
 }

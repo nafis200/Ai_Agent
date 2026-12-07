@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 // TYpe todo
 
@@ -15,17 +15,68 @@ type Theme = "dark" | "light";
 // Must match the duration of the `item-out` animation in globals.css.
 const LEAVE_MS = 220;
 
+// The seed list lives in `public/data.json` and is fetched on mount. It is a
+// static file bundled with the app, so this stays offline and needs no API
+// route or backend.
+const DATA_URL = "/data.json";
+
 // All state lives in React memory only — no localStorage, no backend.
-// Refreshing the page resets the list.
+// Refreshing the page reloads the seed list from `public/data.json`.
 export default function TodoApp() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<Theme>("dark");
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // Load the seed todos. A malformed or missing file leaves the list empty
+  // rather than breaking the page, and the error is surfaced to the user.
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch(DATA_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+        return res.json();
+      })
+      .then((data: unknown) => {
+        if (cancelled) return;
+        if (!Array.isArray(data)) throw new Error("Expected an array of todos");
+        const seeded = data.filter(
+          (item): item is Todo =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof (item as Todo).id === "string" &&
+            typeof (item as Todo).text === "string" &&
+            typeof (item as Todo).done === "boolean",
+        );
+        // Merge rather than replace: the add form is usable while the fetch
+        // is in flight, and a todo added in that window must survive. A todo
+        // already in state wins over a seed entry with the same id.
+        setTodos((prev) => {
+          const prevIds = new Set(prev.map((t) => t.id));
+          return [...seeded.filter((s) => !prevIds.has(s.id)), ...prev];
+        });
+        setLoadError(false);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTodos([]);
+        setLoading(false);
+        setLoadError(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const addTodo = (e: FormEvent) => {
     e.preventDefault();
@@ -56,8 +107,21 @@ export default function TodoApp() {
 
   const clearCompleted = () => animateOut(todos.filter((t) => t.done).map((t) => t.id));
 
+  // Only the visible list is filtered — every todo stays in state, so clearing
+  // the search restores it and "Clear completed" still sees the whole list.
+  const visibleTodos = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return todos;
+    return todos.filter((t) => t.text.toLowerCase().includes(needle));
+  }, [todos, query]);
+
   const itemsLeft = todos.filter((t) => !t.done).length;
   const hasCompleted = todos.some((t) => t.done);
+  // The filter ignores whitespace-only queries, but the clear button must stay
+  // visible while the input holds any text at all — otherwise it disappears
+  // as soon as the user types a space.
+  const hasQuery = query.length > 0;
+  const isSearching = query.trim().length > 0;
 
   return (
     <main className="container">
@@ -89,8 +153,49 @@ export default function TodoApp() {
         </button>
       </form>
 
+      <div className="search-wrap">
+        <input
+          className="search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search todos..."
+          aria-label="Search todos"
+          type="search"
+        />
+        {hasQuery && (
+          <button
+            type="button"
+            className="search-clear"
+            onClick={() => setQuery("")}
+            aria-label="Clear search"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      {loading && <p className="status">Loading todos...</p>}
+
+      {loadError && (
+        <p className="status error" role="alert">
+          Could not load todos from data.json. Add your own todos below.
+        </p>
+      )}
+
+      {isSearching && !loading && (
+        <p className="status" aria-live="polite">
+          {visibleTodos.length} of {todos.length} shown
+        </p>
+      )}
+
+      {!loading && visibleTodos.length === 0 && !loadError && (
+        <p className="status" aria-live="polite">
+          {isSearching ? "No todos match your search." : "No todos yet. Add one above."}
+        </p>
+      )}
+
       <ul className="list">
-        {todos.map((todo) => (
+        {visibleTodos.map((todo) => (
           <li
             key={todo.id}
             className={`item${todo.done ? " done" : ""}${leaving.has(todo.id) ? " leaving" : ""}`}
