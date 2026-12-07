@@ -1,3 +1,20 @@
+## [0.5.0] - 2026-12-07
+
+### Features
+
+- Ci: add issue triage, release and issue-template workflows (fb87d13)
+- add new feature (e41245b)
+
+### Documentation
+
+- record the .env git-ignore and the new CI workflows (88dacdd)
+
+-  ()
+-  ()
+-  ()
+-  ()
+-  ()
+
 # Changelog
 
 All notable changes to the Todo app. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
