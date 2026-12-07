@@ -1,3 +1,9 @@
+## [0.5.1] - 2026-12-07
+
+### Documentation
+
+- restore the blank line before the 2026-12-01 changelog entry (da87de3)
+
 ## [0.5.0] - 2026-12-07
 
 ### Features

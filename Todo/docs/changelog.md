@@ -10,7 +10,8 @@
 - Ci: add issue triage, release and issue-template workflows.
 - Add new feature.
 - App version is now `0.5.0`.
-
+- Restore the blank line before the 2026-12-01 changelog entry.
+- App version is now `0.5.1`.
 ## 2026-12-01
 
 - The Add button (`.add-btn`) is now pink/magenta (`--add-btn: #ec4899`, hover `--add-btn-hover: #db2777`) in both the dark and light themes.
