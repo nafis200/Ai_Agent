@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07
+
+- `.env` files are now git-ignored, and the tracked `Todo/.env` was removed from the repository. Local-only settings such as API keys stay out of version control.
+- Added the GitHub issue templates under `.github/ISSUE_TEMPLATE/`, the issue-triage workflow and the Todo release workflow.
+- The PR review workflow now reports which step failed instead of failing on a JSON parse error.
+
 ## 2026-12-01
 
 - The Add button (`.add-btn`) is now pink/magenta (`--add-btn: #ec4899`, hover `--add-btn-hover: #db2777`) in both the dark and light themes.
