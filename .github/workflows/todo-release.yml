@@ -1,0 +1,144 @@
+# Keeps the Todo app versioned and releases it.
+#
+# On every push to main that touches the Todo app it:
+#   1. derives the next version from the conventional commits since the last
+#      `todo-v*` tag (feat -> minor, fix -> patch, breaking -> major),
+#   2. bumps `Todo/package.json` and `Todo/package-lock.json`,
+#   3. prepends the new entry to `Todo/CHANGELOG.md` and `Todo/docs/changelog.md`,
+#   4. commits + tags it as `todo-v<version>` and pushes both, then
+#   5. opens a DRAFT GitHub release for that tag so it can be reviewed and
+#      published manually.
+#
+# The release commit is pushed with `[skip ci]`, so it does not re-trigger this
+# workflow. A draft release is used on purpose: the tag already exists, so the
+# release can be published or discarded later without touching git.
+name: Todo release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Todo/**"
+      - ".github/workflows/todo-release.yml"
+      - ".github/scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Never let two releases race each other on the same branch.
+concurrency:
+  group: todo-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Todo
+    steps:
+      # Full history is required: the next version is derived from the commits
+      # between the last `todo-v*` tag and HEAD.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Update Todo version and changelog
+        id: changelog
+        uses: TriPSs/conventional-changelog-action@v6
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # Matches the existing tag series (todo-v0.1.0 ... todo-v0.3.0).
+          tag-prefix: "todo-v"
+          git-message: "chore(release): {version}"
+          git-user-name: "nafis ahamed"
+          git-user-email: "nafisahamed14@gmail.com"
+          git-branch: main
+          git-push: "true"
+          # Only consider commits that touched the Todo app, so the other
+          # projects in this repository cannot trigger a Todo release.
+          git-path: "Todo/"
+          # The Todo changelog is hand-written in Keep a Changelog style, so it
+          # is kept as the input file and the new entry is prepended to it.
+          input-file: "Todo/CHANGELOG.md"
+          output-file: "Todo/CHANGELOG.md"
+          version-file: "Todo/package.json"
+          version-path: "version"
+          preset: "conventionalcommits"
+          # A custom config keeps the generated entry in the hand-written Keep a
+          # Changelog style that Todo/CHANGELOG.md already uses, instead of the
+          # action's default format.
+          config-file-path: ".github/scripts/keepachangelog.config.js"
+          # The action only bumps the `version` field of package.json, so this
+          # hook syncs the lockfile and updates the docs changelog before the
+          # release commit is staged.
+          pre-commit: ".github/scripts/update-docs-changelog.js"
+          # A commit with no release-worthy change produces no changelog and
+          # the whole release is skipped.
+          skip-on-empty: "true"
+          # Keep "[skip ci]" on the release commit so pushing it does not
+          # re-trigger this workflow.
+          skip-ci: "true"
+
+      # The action only bumps the `version` field of package.json and the
+      # pre-commit hook keeps the lockfile in step, but a failure in either is
+      # not fatal to the action itself. Fail the job instead of publishing a
+      # release whose two version fields disagree.
+      #
+      # The paths are relative to the job's working directory, which is Todo/.
+      - name: Verify version sync
+        if: steps.changelog.outputs.skipped == 'false'
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          lock=$(node -p "require('./package-lock.json').version")
+          if [ "$pkg" != "$lock" ]; then
+            echo "::error::version mismatch: package.json=$pkg package-lock.json=$lock"
+            exit 1
+          fi
+          echo "package.json and package-lock.json are both at $pkg."
+
+      # A draft release is created rather than a published one so it can be
+      # reviewed before it goes out.
+      - name: Create draft release
+        if: steps.changelog.outputs.skipped == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.changelog.outputs.tag }}
+          VERSION: ${{ steps.changelog.outputs.version }}
+          NOTES: ${{ steps.changelog.outputs.changelog }}
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes "$NOTES" \
+            --draft
+
+      - name: Summarise release
+        if: steps.changelog.outputs.skipped == 'false'
+        env:
+          NOTES: ${{ steps.changelog.outputs.changelog }}
+        run: |
+          {
+            echo "### Draft release ${{ steps.changelog.outputs.tag }}"
+            echo ""
+            echo "Version: ${{ steps.changelog.outputs.version }}"
+            echo ""
+            echo "$NOTES"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: No release needed
+        if: steps.changelog.outputs.skipped == 'true'
+        run: |
+          # The action bumps the version file BEFORE it checks whether the
+          # changelog is empty, so a skipped release leaves package.json
+          # modified on disk. Nothing is committed, but the next release would
+          # then bump from the wrong base, so put the file back.
+          #
+          # The paths are relative to the job's working directory, which is
+          # Todo/; git resolves them against the repository root.
+          git checkout -- package.json package-lock.json
+
+          echo "No release-worthy changes since the last tag, skipping release."
+          echo "Current version stays at ${{ steps.changelog.outputs.version }}."
