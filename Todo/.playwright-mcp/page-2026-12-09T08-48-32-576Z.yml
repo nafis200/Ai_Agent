@@ -1,0 +1,21 @@
+- generic [ref=f1e1]:
+  - main [ref=f1e2]:
+    - button "Ask the AI assistant" [ref=f1e3] [cursor=pointer]: ✨
+    - button "Open Brainstorm" [ref=f1e4] [cursor=pointer]: 💡
+    - generic [ref=f1e5]:
+      - heading "📝 Todo" [level=1] [ref=f1e6]
+      - button "Switch to light mode" [ref=f1e7] [cursor=pointer]:
+        - generic [aria-hidden] [ref=f1e8]: 🌙
+    - generic [ref=f1e10]:
+      - generic [aria-hidden] [ref=f1e11]: 🔮
+      - searchbox "AI todo search" [ref=f1e12]
+      - button "Search" [disabled] [ref=f1e13]
+    - generic [ref=f1e14]:
+      - textbox "New todo" [active] [ref=f1e15]:
+        - /placeholder: What needs to be done?
+      - button "Add" [disabled] [ref=f1e16]
+    - searchbox "Search todos" [ref=f1e18]
+    - paragraph [ref=f1e19]: Loading todos...
+    - list
+  - button "Open feedback form" [ref=f1e20] [cursor=pointer]: 💬
+  - alert [ref=f1e21]

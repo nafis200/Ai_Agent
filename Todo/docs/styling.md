@@ -46,7 +46,12 @@ Classes are flat and kebab-case, grouped by component. State is shown with modif
 | Add form | `.add-form`, `.add-input`, `.add-btn` |
 | List | `.list`, `.item`, `.item.done`, `.item.leaving`, `.item-label`, `.item-text`, `.remove-btn` |
 | Footer | `.footer`, `.clear-btn` |
+| AI search (`AiSearchBar`) | `.ai-search`, `.ai-search-form`, `.ai-search-icon`, `.ai-search-input`, `.ai-search-clear`, `.ai-search-btn` |
+| AI assistant (`AiAssistant`) | `.ai`, `.ai-header`, `.ai-title`, `.ai-close`, `.ai-form`, `.ai-reply`, `.ai-context`, `.ai-launcher` |
 | Feedback (`FeedbackWidget`) | `.feedback`, `.feedback-header`, `.feedback-title`, `.feedback-close`, `.feedback-launcher`, `.feedback-form`, `.chips`, `.chip`, `.chip.active`, `.stars`, `.star`, `.star.filled`, `.feedback-input`, `.feedback-textarea`, `.feedback-send`, `.feedback-thanks` |
+| Shared | `.status`, `.status.error` (used by both AI components for their status and error messages) |
+
+The AI components reuse `.feedback-input` and `.feedback-send` from the feedback widget, so their form fields match the rest of the UI.
 
 ## Animations
 
@@ -59,9 +64,11 @@ All keyframes except `feedback-in` are in the "Animations" section at the end of
 | `item-out` | `.item.leaving` | Deleted todo fades and slides right (0.22s, must match `LEAVE_MS` in `TodoApp`) |
 | `check-pop` | checked checkbox, selected star | Quick scale "pop" |
 | `spin-in` | `.theme-icon` | Theme icon spins and grows in when the theme changes |
-| `feedback-in` | `.feedback` | Panel springs up from the bottom right |
-| `launcher-in`, `pulse` | `.feedback-launcher` | Launcher pops in, then pulses an accent ring 3 times |
+| `feedback-in` | `.feedback`, `.ai` | Panel springs up from the bottom right |
+| `launcher-in`, `pulse` | `.feedback-launcher`, `.ai-launcher` | Launcher pops in, then pulses an accent ring 3 times |
 | `thanks-in` | `.feedback-thanks` | Thank-you message springs in |
+
+The AI panel and launcher reuse the feedback widget's keyframes rather than defining their own.
 
 Transitions:
 
@@ -77,6 +84,7 @@ There are no layout breakpoints (the only media query is `prefers-reduced-motion
 
 - `.container` with `max-width: 440px` and 16px side padding
 - `.feedback` with `width: 300px; max-width: calc(100vw - 32px)`
+- `.ai` with `width: 320px; max-width: calc(100vw - 32px)`
 - `min-width: 0` and `overflow-wrap: anywhere` so long todo text wraps
 
-The feedback panel and launcher are `position: fixed` at the bottom right (`z-index: 10`). On narrow screens they can cover the bottom of the todo list.
+Three panels are `position: fixed` (`z-index: 10`): the feedback panel and the AI panel. The feedback launcher sits at the bottom right, and the AI launcher is next to it at `right: 78px`, so the two round buttons sit side by side. The AI panel opens above the launchers at `bottom: 80px`. On narrow screens they can cover the bottom of the todo list.

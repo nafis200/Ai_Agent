@@ -1,6 +1,6 @@
 # Components
 
-Both components live in `components/`, are client components (`"use client"`), take no props, and are rendered only by `app/page.tsx`.
+All three component files live in `components/` and are client components (`"use client"`). `TodoApp` and `FeedbackWidget` are rendered by `app/page.tsx`; `AiSearchBar` and `AiAssistant` are both defined in `AiFeatures.tsx` and rendered inside `TodoApp`.
 
 ## `TodoApp`
 
@@ -18,6 +18,7 @@ None.
 type Todo = { id: string; text: string; done: boolean };
 type Theme = "dark" | "light";
 const LEAVE_MS = 220; // must match the `item-out` animation duration in globals.css
+const DATA_URL = "/data.json";
 ```
 
 ### State
@@ -26,17 +27,83 @@ const LEAVE_MS = 220; // must match the `item-out` animation duration in globals
 |-------|------|---------|---------|
 | `todos` | `Todo[]` | `[]` | The list |
 | `text` | `string` | `""` | Value of the "What needs to be done?" input |
+| `query` | `string` | `""` | Plain-text filter applied to the visible list |
+| `aiMatches` | `string[] \| null` | `null` | Todo texts the AI picked as relevant; `null` means no AI search is active |
 | `theme` | `Theme` | `"dark"` | Current colour theme |
 | `leaving` | `Set<string>` | empty set | IDs of todos playing their exit animation |
+| `loading` | `boolean` | `true` | Whether the seed list is still being fetched |
+| `loadError` | `boolean` | `false` | Whether the seed list failed to load |
 
 ### Behaviour
 
 - **Header:** the "📝 Todo" title and a round theme toggle button (🌙 in dark mode, ☀️ in light mode). The button's `aria-label` names the theme it will switch to. The icon is wrapped in `<span className="theme-icon" key={theme}>`; changing the key remounts it, which replays its spin-in animation.
 - **Theme sync:** a `useEffect` sets `document.documentElement.dataset.theme` whenever `theme` changes.
+- **Seed list:** a `useEffect` fetches `/data.json` on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives. A malformed or missing file leaves the list empty and sets `loadError`.
 - **Add form:** the input has `autoFocus`. The Add button is disabled while the trimmed input is empty. `addTodo` calls `preventDefault`, trims the text, ignores empty values, appends the new todo with a `crypto.randomUUID()` id, and clears the input.
 - **List:** each `<li className="item">` gets the extra class `done` when completed. It contains a checkbox label (`toggleTodo`) and a `×` button (`removeTodo`) whose `aria-label` is `Delete "<text>"`.
 - **Animated removal:** `removeTodo` and `clearCompleted` both call `animateOut(ids)`. It adds the IDs to `leaving` (which gives each `<li>` the `leaving` class and starts the `item-out` animation), then after `LEAVE_MS` removes the todos from `todos` and the IDs from `leaving`.
+- **Filtering:** `visibleTodos` is computed with `useMemo`. If `aiMatches` is set, only todos whose text matches one of the AI-picked strings stay. The comparison is exact but runs on a normalized form of both sides (`normalizeTodoText`): whitespace is collapsed, trailing punctuation is dropped and the text is lowercased, so the model's punctuation drift does not hide a match. The plain-text `query` filter is applied on top of that. Filtering only changes what is *shown*; every todo stays in state.
 - **Footer:** shown only when there is at least one todo. It shows "N item(s) left" (with correct singular/plural) and a "Clear completed" button, which is disabled when nothing is done.
+- **AI children:** `AiAssistant` and `AiSearchBar` both receive `todos.map(t => t.text)`. `AiSearchBar` gets `onResults={setAiMatches}` and `onClear={() => setAiMatches(null)}`.
+
+## `AiSearchBar`
+
+`components/AiFeatures.tsx`
+
+A search bar that ranks the todo list with the AI instead of doing a plain substring match. Rendered by `TodoApp`.
+
+### Props
+
+| Prop | Type | Required | Purpose |
+|------|------|----------|---------|
+| `todos` | `string[]` | yes | Every todo currently in state, as plain text |
+| `onResults` | `(matches: string[]) => void` | yes | Called with the todo texts the model picked as relevant |
+| `onClear` | `() => void` | yes | Called when the user clears the bar, to restore the full list |
+
+### State
+
+| State | Type | Initial | Purpose |
+|-------|------|---------|---------|
+| `query` | `string` | `""` | Value of the search input |
+| `loading` | `boolean` | `false` | Whether a search is in flight |
+| `error` | `string \| null` | `null` | Error message shown below the bar |
+
+### Behaviour
+
+- On submit it POSTs to `/api/ai` with `mode: "search"` and the current todos.
+- The Markdown emphasis is stripped from the reply first, then it is split into lines. A leading dash or bullet is stripped from each line and empty lines are dropped.
+- A reply of exactly `NO_MATCH` calls `onResults([])`.
+- The `×` button resets the query and calls `onClear`, which restores the full list.
+
+## `AiAssistant`
+
+`components/AiFeatures.tsx`
+
+A floating panel that answers questions about the current todo list. Rendered by `TodoApp`.
+
+### Props
+
+| Prop | Type | Required | Purpose |
+|------|------|----------|---------|
+| `todos` | `string[]` | yes | Every todo currently in state, as plain text |
+
+### State
+
+| State | Type | Initial | Purpose |
+|-------|------|---------|---------|
+| `open` | `boolean` | `false` | Whether the panel is expanded |
+| `question` | `string` | `""` | Value of the question input |
+| `reply` | `string \| null` | `null` | The assistant's last answer |
+| `loading` | `boolean` | `false` | Whether a request is in flight |
+| `error` | `string \| null` | `null` | Error message shown in the panel |
+
+### Behaviour
+
+- **Closed:** renders only a round ✨ launcher button (`.ai-launcher`).
+- **Open:** renders `<aside className="ai">` with a header and a form.
+- On submit it POSTs to `/api/ai` with `mode: "chat"` and the current todos.
+- The reply is passed through `stripMarkdown`, which removes `**` and `__` emphasis so the answer renders as plain text.
+- A short line reports how many todos are in the list as context.
 
 ## `FeedbackWidget`
 

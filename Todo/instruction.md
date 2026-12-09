@@ -404,3 +404,26 @@ can you please install playwright mcp globally in my pc for puku code
 android mcp claude
 
 # can you please take screenshot of course purchase flow at ostad and save into this current director
+
+
+# Class 5
+
+# https://www.npmjs.com/package/openai
+
+# https://platform.claude.com/docs/en/build-with-claude/working-with-messages
+
+# https://platform.claude.com/docs/en/api/messages/create
+
+
+Here is the text from the input box in the image:
+
+
+# can you please dump the request response in a separate folder.. put there a txt file, request json and response json file
+
+# Token calculator LLM
+
+ai take all data huge token burn but if i give power which data you must be take then 
+
+# Token Optimization
+
+cahce controll ephimerol and TTL

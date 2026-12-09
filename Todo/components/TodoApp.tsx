@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { AiAssistant, AiSearchBar, normalizeTodoText } from "@/components/AiFeatures";
+import Brainstorm from "@/components/Brainstorm";
 
 // TYpe todo
 
@@ -26,6 +28,7 @@ export default function TodoApp() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
+  const [aiMatches, setAiMatches] = useState<string[] | null>(null);
   const [theme, setTheme] = useState<Theme>("dark");
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
@@ -109,11 +112,27 @@ export default function TodoApp() {
 
   // Only the visible list is filtered — every todo stays in state, so clearing
   // the search restores it and "Clear completed" still sees the whole list.
+  // The plain-text query and the AI search both apply: the AI narrows the
+  // list to the todos it picked, and the text query narrows it further.
   const visibleTodos = useMemo(() => {
+    let list = todos;
+
+    if (aiMatches) {
+      // The model is asked to echo the todo text, but it may add a trailing
+      // period or change the spacing. Comparing a normalized form of both
+      // sides keeps the match exact — so a reworded todo still does not
+      // match — while tolerating that punctuation drift.
+      const picked = new Set(aiMatches.map(normalizeTodoText));
+      list = list.filter((t) => picked.has(normalizeTodoText(t.text)));
+    }
+
     const needle = query.trim().toLowerCase();
-    if (!needle) return todos;
-    return todos.filter((t) => t.text.toLowerCase().includes(needle));
-  }, [todos, query]);
+    if (needle) {
+      list = list.filter((t) => t.text.toLowerCase().includes(needle));
+    }
+
+    return list;
+  }, [todos, query, aiMatches]);
 
   const itemsLeft = todos.filter((t) => !t.done).length;
   const hasCompleted = todos.some((t) => t.done);
@@ -122,9 +141,12 @@ export default function TodoApp() {
   // as soon as the user types a space.
   const hasQuery = query.length > 0;
   const isSearching = query.trim().length > 0;
+  const isAiSearching = aiMatches !== null;
 
   return (
     <main className="container">
+      <AiAssistant todos={todos.map((t) => t.text)} />
+      <Brainstorm todos={todos.map((t) => t.text)} />
       <header className="header">
         <h1>📝 Todo</h1>
         <button
@@ -138,6 +160,12 @@ export default function TodoApp() {
           </span>
         </button>
       </header>
+
+      <AiSearchBar
+        todos={todos.map((t) => t.text)}
+        onResults={setAiMatches}
+        onClear={() => setAiMatches(null)}
+      />
 
       <form className="add-form" onSubmit={addTodo}>
         <input
@@ -182,7 +210,7 @@ export default function TodoApp() {
         </p>
       )}
 
-      {isSearching && !loading && (
+      {(isSearching || isAiSearching) && !loading && (
         <p className="status" aria-live="polite">
           {visibleTodos.length} of {todos.length} shown
         </p>
@@ -190,7 +218,11 @@ export default function TodoApp() {
 
       {!loading && visibleTodos.length === 0 && !loadError && (
         <p className="status" aria-live="polite">
-          {isSearching ? "No todos match your search." : "No todos yet. Add one above."}
+          {isAiSearching
+            ? "The AI found no matching todos."
+            : isSearching
+              ? "No todos match your search."
+              : "No todos yet. Add one above."}
         </p>
       )}
 

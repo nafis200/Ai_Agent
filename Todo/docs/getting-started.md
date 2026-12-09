@@ -35,7 +35,23 @@ Then open <http://localhost:3000>. 3000 is the Next.js default port; the project
 
 - `next.config.ts`: empty `NextConfig`, so all Next.js defaults apply.
 - `tsconfig.json`: strict mode, `moduleResolution: "bundler"`, and the path alias `@/*` → project root (for example, `import TodoApp from "@/components/TodoApp"`).
-- No environment variables are used.
+
+### Environment variables
+
+The app reads one environment variable, and only the AI features need it:
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `OPENROUTER_API_KEY` | For the AI features | Key for the OpenRouter API. Read on the server only — see [AI integration](ai.md). |
+
+Put it in a `.env` file in the project root:
+
+```bash
+# .env  (git-ignored — never commit this file)
+OPENROUTER_API_KEY="sk-or-v1-..."
+```
+
+Create a key at <https://openrouter.ai/settings/keys>. Without it the app still runs — the todo list, theme and feedback widget all work — but the AI search and assistant return an error.
 
 ## Documentation site
 

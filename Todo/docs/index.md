@@ -9,7 +9,11 @@ A small single-page todo app built with Next.js (App Router) and React. Everythi
 - Delete individual todos
 - "N items left" counter and a "Clear completed" button
 - Dark / light theme toggle (starts in dark mode)
+- AI todo search: a search bar that asks the model to pick the relevant todos instead of doing a plain substring match
+- AI assistant: a floating panel that answers questions about the current todo list
 - Floating feedback widget: pick a category, give a 0–5 star rating, write a message and an optional name. Submissions are only kept in memory and are not sent anywhere.
+
+The two AI features are the only part of the app that talks to the network. They call the OpenRouter API from a server-side Route Handler, so the API key never reaches the browser. See [AI integration](ai.md).
 
 ## Tech stack
 
@@ -18,18 +22,20 @@ A small single-page todo app built with Next.js (App Router) and React. Everythi
 | `next` | 15.5.29 |
 | `react` | 19.1.1 |
 | `react-dom` | 19.1.1 |
+| `openai` | 7.71.0 |
 | `typescript` (dev) | 5.9.2 |
 | `@types/node` (dev) | 22.18.6 |
 | `@types/react` (dev) | 19.1.13 |
 | `@types/react-dom` (dev) | 19.1.9 |
 
-Styling is plain global CSS (`app/globals.css`) with CSS variables. There is no CSS framework, no backend, no database, and no test setup.
+Styling is plain global CSS (`app/globals.css`) with CSS variables. There is no CSS framework, no database, and no test setup.
 
 ## Documentation
 
 - [Getting started](getting-started.md): install, scripts, local dev
 - [Architecture](architecture.md): folder layout, data flow, state
-- [Components](components.md): `TodoApp` and `FeedbackWidget`
+- [AI integration](ai.md): the OpenRouter API route, prompts and limits
+- [Components](components.md): `TodoApp`, `AiSearchBar`, `AiAssistant` and `FeedbackWidget`
 - [Styling](styling.md): theme variables and CSS classes
 - [Issue triage](issue-triage.md): how Puku CLI classifies and labels issues
 - [Changelog](changelog.md)

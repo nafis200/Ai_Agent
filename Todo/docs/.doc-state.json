@@ -1,21 +1,23 @@
 {
-  "updatedAt": "2026-12-07T09:21:24.566Z",
+  "updatedAt": "2026-12-08T10:06:18.884Z",
   "files": {
-    ".env": "51aff2edf84a587f",
+    ".env": "3e69ea1a768a7970",
     ".github/workflows/hello-world.yml": "2e8bb6ff07e7e88d",
     ".github/workflows/pr-review.yml": "12643513c8eadf91",
     ".github/workflows/release.yml": "67f4b423dce3d357",
     ".gitignore": "ddb4837d406d64de",
-    "app/globals.css": "81108c973f49a33d",
+    "app/api/ai/route.ts": "14d1b817e2b06972",
+    "app/globals.css": "21fff2cdbc0a2765",
     "app/layout.tsx": "7a357d8e3be44cf4",
     "app/page.tsx": "8528e899e6ba3625",
+    "components/AiFeatures.tsx": "7286ae0337a73eda",
     "components/FeedbackWidget.tsx": "ec87fece395896a7",
-    "components/TodoApp.tsx": "1aeb6af292f5743a",
+    "components/TodoApp.tsx": "5a1afa290116ed37",
     "components/data.json": "cc771fba8fc881c0",
-    "mkdocs.yml": "148fcebd29d935de",
+    "mkdocs.yml": "163c50bbbf2b2106",
     "next.config.ts": "ab4c61f6ee100ae4",
-    "package.json": "a2272cd657ed62dc",
+    "package.json": "bbcce84a2d121a16",
     "public/data.json": "bcc12e328ffc13dc",
-    "tsconfig.json": "f9231e4c2e6c7857"
+    "tsconfig.json": "c606c814705ac7d3"
   }
 }

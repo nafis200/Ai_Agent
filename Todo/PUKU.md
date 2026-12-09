@@ -4,9 +4,13 @@ Guidance for Puku CLI when working in this project.
 
 ## Project overview
 
-A single-page todo app built with **Next.js 15 (App Router)**, **React 19** and **TypeScript** (strict). Users can add, complete, delete and clear todos, toggle dark/light theme, and send feedback through a floating widget.
+A single-page todo app built with **Next.js 15 (App Router)**, **React 19** and **TypeScript** (strict). Users can add, complete, delete and clear todos, toggle dark/light theme, search their todos with AI, ask the AI about their list, and send feedback through a floating widget.
 
-All state lives in React memory. There is no backend, API route, database or `localStorage`, so a page refresh resets everything. Keep it that way unless asked to add persistence.
+All state lives in React memory. There is no database or `localStorage`, so a page refresh resets everything. Keep it that way unless asked to add persistence.
+
+The one exception is the AI feature: `app/api/ai/route.ts` is a Route Handler that proxies three AI features to the OpenRouter API (`nvidia/nemotron-3.5-super-vl:free`). It reads `OPENROUTER_API_KEY` from the environment on the server, so the key never reaches the browser. This is the only outbound network call in the app.
+
+Each call is also dumped to `ai-captures/<timestamp>-<mode>/` (a git-ignored local folder) with `request.json`, `request.txt` and `response.json`, written by `app/api/ai/capture.ts`. The capture holds the *effective* request — the todos after filtering and truncation — and its writes are best-effort, so a failed write never breaks an AI reply.
 
 ## Commands
 
@@ -26,15 +30,19 @@ app/
   layout.tsx            # Root layout: metadata, <html data-theme="dark">, imports globals.css
   page.tsx              # Only route "/": renders <TodoApp /> and <FeedbackWidget />
   globals.css           # ALL styles: theme CSS variables + component classes
+  api/ai/route.ts       # POST /api/ai — the only server route: OpenRouter client + handler
+  api/ai/capture.ts     # Writes each request/response pair to ai-captures/ (local, git-ignored)
 components/
   TodoApp.tsx           # Todo list + theme toggle (client component)
+  AiFeatures.tsx        # AI search bar + AI assistant panel (client component)
+  Brainstorm.tsx        # Full-screen AI chat overlay (client component)
   FeedbackWidget.tsx    # Floating feedback launcher/form (client component)
 docs/                   # Project documentation (maintained by the document-project skill)
 .claude/skills/         # Claude Code project skills (document-project)
 .puku-cli/skills/       # Puku CLI project skills (document-project)
 ```
 
-Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`. Don't edit them.
+Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`. Don't edit them.
 
 ## Architecture notes
 
@@ -50,7 +58,7 @@ Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuil
 - Import with the `@/*` path alias (e.g. `@/components/TodoApp`).
 - Styling: plain global CSS in `app/globals.css` only. No Tailwind, CSS modules or CSS-in-JS. Use the existing CSS variables (`--bg`, `--surface`, `--border`, `--text`, `--muted`, `--accent`, ...) and define any new color for **both** dark and light themes.
 - Accessibility: icon-only buttons need `aria-label`; use `type="button"` on non-submit buttons; keep existing `role`/`aria-*` patterns.
-- Function components with default exports, one component per file in `components/`.
+- Function components with default exports, one component per file in `components/` — except `AiFeatures.tsx`, which holds both AI components as named exports because they share the same endpoint and helpers.
 - Don't add dependencies without asking.
 
 ## Documentation
@@ -61,13 +69,13 @@ Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuil
 
 ## Don't
 
-This project is a **frontend-only, offline app** and must stay that way. Never turn it into a backend or connect it to an online database, even if a task seems to call for it. If a request would need any of the items below, stop and tell the user instead of implementing it.
+This project is a **frontend-only app with no database and no persistence** and must stay that way. Never turn it into a backend or connect it to an online database, even if a task seems to call for it. If a request would need any of the items below, stop and tell the user instead of implementing it.
 
-- Don't add a backend: no API routes (`app/api/`), Route Handlers, Server Actions (`"use server"`), middleware, or a custom/Express server.
+- Don't add a backend beyond the existing AI Route Handler: no new API routes (`app/api/`), Server Actions (`"use server"`), middleware, or a custom/Express server.
 - Don't add an online or remote database or backend-as-a-service: no Supabase, Firebase, MongoDB/Atlas, PlanetScale, Neon, Postgres, MySQL, Redis, Prisma, Drizzle, Mongoose, or similar.
-- Don't send app data over the network: no `fetch`/axios calls to save or load todos or feedback, no third-party form or analytics services.
+- Don't send todo or feedback data over the network: the AI Route Handler is the only permitted outbound call, and no `fetch`/axios calls to save or load todos or feedback, no third-party form or analytics services.
 - Don't add authentication, user accounts, sessions, or cookies.
-- Don't add environment secrets or `.env` files for database or API credentials.
+- Don't add environment secrets or `.env` files for database credentials, or commit `.env` files.
 - Don't add dependencies without asking (see Conventions).
 - Don't add Tailwind, CSS modules or CSS-in-JS.
 - Don't edit generated files (`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`).

@@ -18,3 +18,6 @@ next-env.d.ts
 # MkDocs documentation site
 .venv/
 site/
+
+# Captured AI request/response dumps (local debugging aid)
+ai-captures/

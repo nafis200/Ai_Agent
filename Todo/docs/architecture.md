@@ -5,12 +5,21 @@
 ```text
 Todo/
 ├── app/
+│   ├── api/
+│   │   └── ai/
+│   │       ├── capture.ts  # Writes each request/response pair to ai-captures/
+│   │       └── route.ts    # POST /api/ai — the only server route (OpenRouter proxy)
 │   ├── globals.css        # All styles: theme variables + component classes
 │   ├── layout.tsx         # Root layout: <html data-theme="dark">, metadata, imports globals.css
 │   └── page.tsx           # Home route "/": renders TodoApp + FeedbackWidget
 ├── components/
+│   ├── AiFeatures.tsx     # AI search bar + AI assistant panel (client component)
+│   ├── Brainstorm.tsx     # Full-screen AI chat overlay (client component)
 │   ├── FeedbackWidget.tsx # Floating feedback launcher and form (client component)
 │   └── TodoApp.tsx        # Todo list UI and theme toggle (client component)
+├── public/
+│   └── data.json          # Seed todos fetched on mount
+├── ai-captures/           # Generated: captured AI request/response dumps (git-ignored)
 ├── docs/                  # This documentation (MkDocs source)
 │   └── requirements.txt   # Python packages for the docs site (not used by the app)
 ├── next.config.ts         # Empty Next.js config
@@ -21,7 +30,9 @@ Todo/
 └── readme.md              # Short project intro with a link to the docs
 ```
 
-`.next/`, `node_modules/`, `next-env.d.ts` and `*.tsbuildinfo` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
+`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo` and `ai-captures/` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
+
+> Note: `components/data.json` is an empty leftover object and is not used by the app. The seed list is `public/data.json`.
 
 ## How the pieces fit together
 
@@ -29,25 +40,55 @@ Todo/
 app/layout.tsx  (server component: RootLayout)
 └── app/page.tsx  (server component: Home, route "/")
     ├── <TodoApp />         "use client"
+    │   ├── <AiAssistant />     "use client"
+    │   └── <AiSearchBar />    "use client"
     └── <FeedbackWidget />  "use client"
 ```
 
 - `RootLayout` sets page metadata (`title: "Todo"`, `description: "Simple in-memory todo app"`), imports `globals.css`, and renders `<html lang="en" data-theme="dark">`.
-- `Home` is the only route. It renders the two client components next to each other. They don't share props or state.
+- `Home` is the only page route. It renders the two client components next to each other. They don't share props or state.
+- `AiAssistant` and `AiSearchBar` are rendered *inside* `TodoApp`, so they receive the current todo texts as a prop.
 
 ## State and data flow
 
-All state is local `useState` inside each component. There is no context, no global store, and no data fetching.
+All state is local `useState` inside each component. There is no context and no global store.
 
 | Component | State |
 |-----------|-------|
-| `TodoApp` | `todos: Todo[]`, `text` (input value), `theme: "dark" \| "light"` |
+| `TodoApp` | `todos: Todo[]`, `text` (input value), `query` (plain text filter), `aiMatches: string[] \| null`, `theme: "dark" \| "light"`, `leaving: Set<string>`, `loading`, `loadError` |
+| `AiSearchBar` | `query`, `loading`, `error` |
+| `AiAssistant` | `open`, `question`, `reply`, `loading`, `error` |
 | `FeedbackWidget` | `category`, `rating`, `hover`, `message`, `name`, `submissions`, `sent`, `open` |
 
 **Theme:** `TodoApp` owns `theme`. A `useEffect` writes it to `document.documentElement.dataset.theme`, and the CSS variables in `globals.css` switch on `[data-theme]`. This is why the theme also restyles `FeedbackWidget`, even though the widget doesn't receive the theme as a prop.
 
 **Todos:** user input → `text` → on submit, `addTodo` appends `{ id: crypto.randomUUID(), text, done: false }`. Toggle, remove and clear-completed all derive a new array from the previous one.
 
+**Seed list:** `TodoApp` fetches `/data.json` (from `public/`) on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives.
+
+**Filtering:** the visible list is the intersection of two filters. `aiMatches` holds the todos the AI picked (from `AiSearchBar`, stored as `null` when no AI search is active), and `query` holds the plain text filter. Filtering only affects what is *shown* — every todo stays in state, so clearing a search restores the full list and "Clear completed" still sees everything.
+
+## The AI request path
+
+```text
+AiSearchBar / AiAssistant / Brainstorm  "use client"
+    └── fetch POST /api/ai  (question + todos + mode)
+        └── app/api/ai/route.ts          (server component)
+            ├── app/api/ai/capture.ts    (writes ai-captures/<timestamp>-<mode>/)
+            └── OpenRouter API (nvidia/nemotron-3.5-super-vl:free)
+```
+
+The client components never import the Route Handler and never read the API key. The Route Handler is the only thing that touches the network, and it reads `OPENROUTER_API_KEY` on the server. See [AI integration](ai.md).
+
+### Captures
+
+Each call is also written to `ai-captures/` on the server: a folder per exchange with `request.json`, `request.txt` and `response.json`. The captures hold the *effective* request — the todos after filtering and truncation, the mode after normalization — so they show what the model really received. The writes are best-effort and swallow their own errors, so a capture failure can never break an AI reply.
+
+This is a local debugging aid, not persistence: the folder is git-ignored, it is never read back by the app, and deleting it loses nothing.
+
 ## Persistence
 
-Nothing persists. There is no `localStorage`, cookie, API route or backend. Reloading the page resets the todos and feedback submissions, and the theme goes back to dark.
+Nothing persists. There is no `localStorage` or cookie, and no backend or database. Reloading the page resets the todos, the feedback submissions and the theme back to dark.
+
+The one exception is the AI features, which send the current todo list to the OpenRouter API to get an answer. That request is made per use and nothing is stored on either side.
+

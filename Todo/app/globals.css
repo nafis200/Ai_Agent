@@ -156,6 +156,102 @@ button:disabled {
   opacity: 0.6;
 }
 
+/* ---------- AI search ---------- */
+
+.ai-search {
+  margin-bottom: 14px;
+}
+
+.ai-search-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 8px;
+  background: var(--surface);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ai-search-form:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.ai-search-icon {
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ai-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.ai-search-input::placeholder {
+  color: var(--muted);
+}
+
+/* Hide the browser's own clear button so only the styled one shows. */
+.ai-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ai-search-input::-moz-search-clear {
+  display: none;
+}
+
+.ai-search-clear {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: var(--toggle-bg);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  transition: color 0.15s ease, background 0.2s ease;
+}
+
+.ai-search-clear:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.ai-search-btn {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+}
+
+.ai-search-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.ai-search-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ai-search-btn:disabled {
+  opacity: 0.5;
+}
+
 /* ---------- Search ---------- */
 
 .search-wrap {
@@ -541,6 +637,323 @@ button:disabled {
   color: var(--muted);
   font-size: 13px;
   animation: thanks-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---------- AI assistant ---------- */
+
+.ai {
+  position: fixed;
+  right: 16px;
+  bottom: 80px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+  transform-origin: bottom right;
+  animation: feedback-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.ai-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ai-close {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.ai-close:hover {
+  color: var(--text);
+}
+
+.ai-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-reply {
+  margin: 10px 0 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--toggle-bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  animation: fade-up 0.3s ease-out both;
+}
+
+.ai-context {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ai-launcher {
+  position: fixed;
+  right: 78px;
+  bottom: 16px;
+  width: 52px;
+  height: 52px;
+  border: none;
+  border-radius: 50%;
+  background: var(--add-btn);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+  transition: transform 0.2s ease, background 0.15s;
+  animation: launcher-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ai-launcher:hover {
+  background: var(--add-btn-hover);
+  transform: scale(1.1) rotate(8deg);
+}
+
+/* ---------- Brainstorm ---------- */
+
+.brainstorm-launcher {
+  position: fixed;
+  right: 140px;
+  bottom: 16px;
+  width: 52px;
+  height: 52px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+  transition: transform 0.2s ease, background 0.15s;
+  animation: launcher-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.brainstorm-launcher:hover {
+  background: var(--accent-hover);
+  transform: scale(1.1) rotate(-8deg);
+}
+
+.brainstorm-launcher:active {
+  transform: scale(0.94);
+}
+
+.brainstorm-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  background-image: var(--bg-gradient);
+  z-index: 30;
+  animation: fade-up 0.3s ease-out both;
+}
+
+.brainstorm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.brainstorm-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.brainstorm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brainstorm-clear {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  transition: color 0.15s ease;
+}
+
+.brainstorm-clear:hover {
+  color: var(--text);
+}
+
+.brainstorm-close {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1;
+  padding: 0 4px;
+  transition: color 0.15s ease, transform 0.2s ease;
+}
+
+.brainstorm-close:hover {
+  color: var(--text);
+  transform: rotate(90deg);
+}
+
+.brainstorm-transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brainstorm-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  padding-top: 24px;
+}
+
+.brainstorm-turn {
+  display: flex;
+  flex-direction: column;
+  max-width: 85%;
+}
+
+.brainstorm-turn.user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.brainstorm-turn.assistant {
+  align-self: flex-start;
+}
+
+.brainstorm-bubble {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: item-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.brainstorm-turn.user .brainstorm-bubble {
+  background: var(--accent);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.brainstorm-turn.assistant .brainstorm-bubble {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+
+.brainstorm-reasoning {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  max-width: 100%;
+}
+
+.brainstorm-reasoning summary {
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.brainstorm-reasoning summary:hover {
+  color: var(--text);
+}
+
+.brainstorm-reasoning p {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--toggle-bg);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brainstorm-thinking {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  animation: fade-up 0.3s ease-out both;
+}
+
+.brainstorm-form {
+  display: flex;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.brainstorm-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.brainstorm-input::placeholder {
+  color: var(--muted);
+}
+
+.brainstorm-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.brainstorm-send {
+  padding: 0 20px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  transition: background 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+}
+
+.brainstorm-send:hover:not(:disabled) {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.brainstorm-send:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.brainstorm-send:disabled {
+  opacity: 0.5;
 }
 
 /* ---------- Animations ---------- */

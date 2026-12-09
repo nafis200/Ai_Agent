@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-08
+
+- Switched the AI backend from the OpenAI Responses API (`gpt-6.2-sol`) to OpenRouter's Chat Completions API (`nvidia/nemotron-3.5-super-vl:free`). The key is now read from `OPENROUTER_API_KEY`.
+- Consolidated the AI feature from four files into two: `app/api/ai/route.ts` holds the client and the Route Handler, and `components/AiFeatures.tsx` holds both AI components.
+- The AI search now strips the model's Markdown emphasis before matching, and compares the reply against the todo text on a normalized form, so punctuation drift no longer hides a match.
+- A reply that was cut off by the token limit is now reported as an error instead of being returned as a partial result.
+- Added an AI todo search bar (`AiSearchBar`) that asks the model to rank the todo list by relevance instead of doing a plain substring match.
+- Added a floating AI assistant panel (`AiAssistant`) that answers questions about the current todo list.
+- Added `app/api/ai/route.ts`, a server-side Route Handler that proxies both features to the OpenRouter API using the `nvidia/nemotron-3.5-super-vl:free` model. The API key is read from `OPENROUTER_API_KEY` on the server and never reaches the browser.
+- Added the `openai` dependency, pointed at OpenRouter's Chat Completions gateway.
+- `TodoApp` loads its seed todos from `public/data.json` on mount and merges them into state, so a todo added while the fetch is in flight is not lost.
+- The visible list is now filtered by both the AI-picked todos and the plain-text search. Filtering only affects what is shown; every todo stays in state.
+
 ## 2026-12-07
 
 - `.env` files are now git-ignored, and the tracked `Todo/.env` was removed from the repository. Local-only settings such as API keys stay out of version control.

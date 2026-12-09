@@ -1,0 +1,532 @@
+- generic [ref=e1]:
+  - main [ref=e2]:
+    - button "Ask the AI assistant" [ref=e3] [cursor=pointer]: ✨
+    - button "Open Brainstorm" [ref=e4] [cursor=pointer]: 💡
+    - dialog "Brainstorm" [ref=e22]:
+      - generic [ref=e23]:
+        - generic [ref=e24]: 💡 Brainstorm
+        - button "Close Brainstorm" [ref=e26] [cursor=pointer]: ×
+      - paragraph [ref=e28]: Ask me anything. I can see your 100 todos, so I can answer with them in mind.
+      - generic [ref=e29]:
+        - textbox "Your question" [active] [ref=e30]:
+          - /placeholder: Ask anything about your todos...
+        - button "Send" [disabled] [ref=e31]
+    - generic [ref=e5]:
+      - heading "📝 Todo" [level=1] [ref=e6]
+      - button "Switch to light mode" [ref=e7] [cursor=pointer]:
+        - generic [aria-hidden] [ref=e8]: 🌙
+    - generic [ref=e10]:
+      - generic [aria-hidden] [ref=e11]: 🔮
+      - searchbox "AI todo search" [ref=e12]
+      - button "Search" [disabled] [ref=e13]
+    - generic [ref=e14]:
+      - textbox "New todo" [ref=e15]:
+        - /placeholder: What needs to be done?
+      - button "Add" [disabled] [ref=e16]
+    - searchbox "Search todos" [ref=e18]
+    - list [ref=e32]:
+      - listitem [ref=e33]:
+        - generic [ref=e34] [cursor=pointer]:
+          - checkbox "Review the pull request diff" [checked] [ref=e35]
+          - generic [ref=e36]: Review the pull request diff
+        - button "Delete \"Review the pull request diff\"" [ref=e37] [cursor=pointer]: ×
+      - listitem [ref=e38]:
+        - generic [ref=e39] [cursor=pointer]:
+          - checkbox "Fix the login redirect bug" [ref=e40]
+          - generic [ref=e41]: Fix the login redirect bug
+        - button "Delete \"Fix the login redirect bug\"" [ref=e42] [cursor=pointer]: ×
+      - listitem [ref=e43]:
+        - generic [ref=e44] [cursor=pointer]:
+          - checkbox "Write unit tests for the API client" [ref=e45]
+          - generic [ref=e46]: Write unit tests for the API client
+        - button "Delete \"Write unit tests for the API client\"" [ref=e47] [cursor=pointer]: ×
+      - listitem [ref=e48]:
+        - generic [ref=e49] [cursor=pointer]:
+          - checkbox "Update the README installation steps" [checked] [ref=e50]
+          - generic [ref=e51]: Update the README installation steps
+        - button "Delete \"Update the README installation steps\"" [ref=e52] [cursor=pointer]: ×
+      - listitem [ref=e53]:
+        - generic [ref=e54] [cursor=pointer]:
+          - checkbox "Refactor the payment module" [ref=e55]
+          - generic [ref=e56]: Refactor the payment module
+        - button "Delete \"Refactor the payment module\"" [ref=e57] [cursor=pointer]: ×
+      - listitem [ref=e58]:
+        - generic [ref=e59] [cursor=pointer]:
+          - checkbox "Add dark mode toggle" [ref=e60]
+          - generic [ref=e61]: Add dark mode toggle
+        - button "Delete \"Add dark mode toggle\"" [ref=e62] [cursor=pointer]: ×
+      - listitem [ref=e63]:
+        - generic [ref=e64] [cursor=pointer]:
+          - checkbox "Optimize the database query" [checked] [ref=e65]
+          - generic [ref=e66]: Optimize the database query
+        - button "Delete \"Optimize the database query\"" [ref=e67] [cursor=pointer]: ×
+      - listitem [ref=e68]:
+        - generic [ref=e69] [cursor=pointer]:
+          - checkbox "Deploy to staging environment" [ref=e70]
+          - generic [ref=e71]: Deploy to staging environment
+        - button "Delete \"Deploy to staging environment\"" [ref=e72] [cursor=pointer]: ×
+      - listitem [ref=e73]:
+        - generic [ref=e74] [cursor=pointer]:
+          - checkbox "Create the onboarding flow" [ref=e75]
+          - generic [ref=e76]: Create the onboarding flow
+        - button "Delete \"Create the onboarding flow\"" [ref=e77] [cursor=pointer]: ×
+      - listitem [ref=e78]:
+        - generic [ref=e79] [cursor=pointer]:
+          - checkbox "Audit dependency versions" [checked] [ref=e80]
+          - generic [ref=e81]: Audit dependency versions
+        - button "Delete \"Audit dependency versions\"" [ref=e82] [cursor=pointer]: ×
+      - listitem [ref=e83]:
+        - generic [ref=e84] [cursor=pointer]:
+          - checkbox "Fix the broken navigation link" [ref=e85]
+          - generic [ref=e86]: Fix the broken navigation link
+        - button "Delete \"Fix the broken navigation link\"" [ref=e87] [cursor=pointer]: ×
+      - listitem [ref=e88]:
+        - generic [ref=e89] [cursor=pointer]:
+          - checkbox "Add error boundaries to pages" [ref=e90]
+          - generic [ref=e91]: Add error boundaries to pages
+        - button "Delete \"Add error boundaries to pages\"" [ref=e92] [cursor=pointer]: ×
+      - listitem [ref=e93]:
+        - generic [ref=e94] [cursor=pointer]:
+          - checkbox "Migrate CSS to CSS variables" [checked] [ref=e95]
+          - generic [ref=e96]: Migrate CSS to CSS variables
+        - button "Delete \"Migrate CSS to CSS variables\"" [ref=e97] [cursor=pointer]: ×
+      - listitem [ref=e98]:
+        - generic [ref=e99] [cursor=pointer]:
+          - checkbox "Write migration guide for v2" [ref=e100]
+          - generic [ref=e101]: Write migration guide for v2
+        - button "Delete \"Write migration guide for v2\"" [ref=e102] [cursor=pointer]: ×
+      - listitem [ref=e103]:
+        - generic [ref=e104] [cursor=pointer]:
+          - checkbox "Set up CI pipeline for tests" [ref=e105]
+          - generic [ref=e106]: Set up CI pipeline for tests
+        - button "Delete \"Set up CI pipeline for tests\"" [ref=e107] [cursor=pointer]: ×
+      - listitem [ref=e108]:
+        - generic [ref=e109] [cursor=pointer]:
+          - checkbox "Reduce bundle size by 20%" [checked] [ref=e110]
+          - generic [ref=e111]: Reduce bundle size by 20%
+        - button "Delete \"Reduce bundle size by 20%\"" [ref=e112] [cursor=pointer]: ×
+      - listitem [ref=e113]:
+        - generic [ref=e114] [cursor=pointer]:
+          - checkbox "Add accessibility labels to buttons" [ref=e115]
+          - generic [ref=e116]: Add accessibility labels to buttons
+        - button "Delete \"Add accessibility labels to buttons\"" [ref=e117] [cursor=pointer]: ×
+      - listitem [ref=e118]:
+        - generic [ref=e119] [cursor=pointer]:
+          - checkbox "Fix flaky integration test" [ref=e120]
+          - generic [ref=e121]: Fix flaky integration test
+        - button "Delete \"Fix flaky integration test\"" [ref=e122] [cursor=pointer]: ×
+      - listitem [ref=e123]:
+        - generic [ref=e124] [cursor=pointer]:
+          - checkbox "Document the API endpoints" [checked] [ref=e125]
+          - generic [ref=e126]: Document the API endpoints
+        - button "Delete \"Document the API endpoints\"" [ref=e127] [cursor=pointer]: ×
+      - listitem [ref=e128]:
+        - generic [ref=e129] [cursor=pointer]:
+          - checkbox "Implement password reset flow" [ref=e130]
+          - generic [ref=e131]: Implement password reset flow
+        - button "Delete \"Implement password reset flow\"" [ref=e132] [cursor=pointer]: ×
+      - listitem [ref=e133]:
+        - generic [ref=e134] [cursor=pointer]:
+          - checkbox "Add rate limiting to the API" [ref=e135]
+          - generic [ref=e136]: Add rate limiting to the API
+        - button "Delete \"Add rate limiting to the API\"" [ref=e137] [cursor=pointer]: ×
+      - listitem [ref=e138]:
+        - generic [ref=e139] [cursor=pointer]:
+          - checkbox "Clean up unused imports" [checked] [ref=e140]
+          - generic [ref=e141]: Clean up unused imports
+        - button "Delete \"Clean up unused imports\"" [ref=e142] [cursor=pointer]: ×
+      - listitem [ref=e143]:
+        - generic [ref=e144] [cursor=pointer]:
+          - checkbox "Upgrade Next.js to latest version" [ref=e145]
+          - generic [ref=e146]: Upgrade Next.js to latest version
+        - button "Delete \"Upgrade Next.js to latest version\"" [ref=e147] [cursor=pointer]: ×
+      - listitem [ref=e148]:
+        - generic [ref=e149] [cursor=pointer]:
+          - checkbox "Add search to the todo list" [ref=e150]
+          - generic [ref=e151]: Add search to the todo list
+        - button "Delete \"Add search to the todo list\"" [ref=e152] [cursor=pointer]: ×
+      - listitem [ref=e153]:
+        - generic [ref=e154] [cursor=pointer]:
+          - checkbox "Create user profile page" [checked] [ref=e155]
+          - generic [ref=e156]: Create user profile page
+        - button "Delete \"Create user profile page\"" [ref=e157] [cursor=pointer]: ×
+      - listitem [ref=e158]:
+        - generic [ref=e159] [cursor=pointer]:
+          - checkbox "Add dark mode to the dashboard" [ref=e160]
+          - generic [ref=e161]: Add dark mode to the dashboard
+        - button "Delete \"Add dark mode to the dashboard\"" [ref=e162] [cursor=pointer]: ×
+      - listitem [ref=e163]:
+        - generic [ref=e164] [cursor=pointer]:
+          - checkbox "Fix memory leak in timer" [ref=e165]
+          - generic [ref=e166]: Fix memory leak in timer
+        - button "Delete \"Fix memory leak in timer\"" [ref=e167] [cursor=pointer]: ×
+      - listitem [ref=e168]:
+        - generic [ref=e169] [cursor=pointer]:
+          - checkbox "Add loading skeletons" [checked] [ref=e170]
+          - generic [ref=e171]: Add loading skeletons
+        - button "Delete \"Add loading skeletons\"" [ref=e172] [cursor=pointer]: ×
+      - listitem [ref=e173]:
+        - generic [ref=e174] [cursor=pointer]:
+          - checkbox "Implement CSV export" [ref=e175]
+          - generic [ref=e176]: Implement CSV export
+        - button "Delete \"Implement CSV export\"" [ref=e177] [cursor=pointer]: ×
+      - listitem [ref=e178]:
+        - generic [ref=e179] [cursor=pointer]:
+          - checkbox "Add keyboard shortcuts" [ref=e180]
+          - generic [ref=e181]: Add keyboard shortcuts
+        - button "Delete \"Add keyboard shortcuts\"" [ref=e182] [cursor=pointer]: ×
+      - listitem [ref=e183]:
+        - generic [ref=e184] [cursor=pointer]:
+          - checkbox "Setup analytics tracking" [checked] [ref=e185]
+          - generic [ref=e186]: Setup analytics tracking
+        - button "Delete \"Setup analytics tracking\"" [ref=e187] [cursor=pointer]: ×
+      - listitem [ref=e188]:
+        - generic [ref=e189] [cursor=pointer]:
+          - checkbox "Fix footer alignment on mobile" [ref=e190]
+          - generic [ref=e191]: Fix footer alignment on mobile
+        - button "Delete \"Fix footer alignment on mobile\"" [ref=e192] [cursor=pointer]: ×
+      - listitem [ref=e193]:
+        - generic [ref=e194] [cursor=pointer]:
+          - checkbox "Add empty state illustrations" [ref=e195]
+          - generic [ref=e196]: Add empty state illustrations
+        - button "Delete \"Add empty state illustrations\"" [ref=e197] [cursor=pointer]: ×
+      - listitem [ref=e198]:
+        - generic [ref=e199] [cursor=pointer]:
+          - checkbox "Refactor state management" [checked] [ref=e200]
+          - generic [ref=e201]: Refactor state management
+        - button "Delete \"Refactor state management\"" [ref=e202] [cursor=pointer]: ×
+      - listitem [ref=e203]:
+        - generic [ref=e204] [cursor=pointer]:
+          - checkbox "Add toast notifications" [ref=e205]
+          - generic [ref=e206]: Add toast notifications
+        - button "Delete \"Add toast notifications\"" [ref=e207] [cursor=pointer]: ×
+      - listitem [ref=e208]:
+        - generic [ref=e209] [cursor=pointer]:
+          - checkbox "Create seed script for database" [ref=e210]
+          - generic [ref=e211]: Create seed script for database
+        - button "Delete \"Create seed script for database\"" [ref=e212] [cursor=pointer]: ×
+      - listitem [ref=e213]:
+        - generic [ref=e214] [cursor=pointer]:
+          - checkbox "Fix timezone conversion bug" [checked] [ref=e215]
+          - generic [ref=e216]: Fix timezone conversion bug
+        - button "Delete \"Fix timezone conversion bug\"" [ref=e217] [cursor=pointer]: ×
+      - listitem [ref=e218]:
+        - generic [ref=e219] [cursor=pointer]:
+          - checkbox "Add validation to the signup form" [ref=e220]
+          - generic [ref=e221]: Add validation to the signup form
+        - button "Delete \"Add validation to the signup form\"" [ref=e222] [cursor=pointer]: ×
+      - listitem [ref=e223]:
+        - generic [ref=e224] [cursor=pointer]:
+          - checkbox "Improve LCP score" [ref=e225]
+          - generic [ref=e226]: Improve LCP score
+        - button "Delete \"Improve LCP score\"" [ref=e227] [cursor=pointer]: ×
+      - listitem [ref=e228]:
+        - generic [ref=e229] [cursor=pointer]:
+          - checkbox "Add pagination to the table" [checked] [ref=e230]
+          - generic [ref=e231]: Add pagination to the table
+        - button "Delete \"Add pagination to the table\"" [ref=e232] [cursor=pointer]: ×
+      - listitem [ref=e233]:
+        - generic [ref=e234] [cursor=pointer]:
+          - checkbox "Write end-to-end tests" [ref=e235]
+          - generic [ref=e236]: Write end-to-end tests
+        - button "Delete \"Write end-to-end tests\"" [ref=e237] [cursor=pointer]: ×
+      - listitem [ref=e238]:
+        - generic [ref=e239] [cursor=pointer]:
+          - checkbox "Setup preview deployments" [ref=e240]
+          - generic [ref=e241]: Setup preview deployments
+        - button "Delete \"Setup preview deployments\"" [ref=e242] [cursor=pointer]: ×
+      - listitem [ref=e243]:
+        - generic [ref=e244] [cursor=pointer]:
+          - checkbox "Fix sticky header z-index" [checked] [ref=e245]
+          - generic [ref=e246]: Fix sticky header z-index
+        - button "Delete \"Fix sticky header z-index\"" [ref=e247] [cursor=pointer]: ×
+      - listitem [ref=e248]:
+        - generic [ref=e249] [cursor=pointer]:
+          - checkbox "Add internationalization support" [ref=e250]
+          - generic [ref=e251]: Add internationalization support
+        - button "Delete \"Add internationalization support\"" [ref=e252] [cursor=pointer]: ×
+      - listitem [ref=e253]:
+        - generic [ref=e254] [cursor=pointer]:
+          - checkbox "Create design system tokens" [ref=e255]
+          - generic [ref=e256]: Create design system tokens
+        - button "Delete \"Create design system tokens\"" [ref=e257] [cursor=pointer]: ×
+      - listitem [ref=e258]:
+        - generic [ref=e259] [cursor=pointer]:
+          - checkbox "Audit accessibility with Lighthouse" [checked] [ref=e260]
+          - generic [ref=e261]: Audit accessibility with Lighthouse
+        - button "Delete \"Audit accessibility with Lighthouse\"" [ref=e262] [cursor=pointer]: ×
+      - listitem [ref=e263]:
+        - generic [ref=e264] [cursor=pointer]:
+          - checkbox "Fix N+1 query in dashboard" [ref=e265]
+          - generic [ref=e266]: Fix N+1 query in dashboard
+        - button "Delete \"Fix N+1 query in dashboard\"" [ref=e267] [cursor=pointer]: ×
+      - listitem [ref=e268]:
+        - generic [ref=e269] [cursor=pointer]:
+          - checkbox "Add caching layer" [ref=e270]
+          - generic [ref=e271]: Add caching layer
+        - button "Delete \"Add caching layer\"" [ref=e272] [cursor=pointer]: ×
+      - listitem [ref=e273]:
+        - generic [ref=e274] [cursor=pointer]:
+          - checkbox "Update dependency lockfile" [checked] [ref=e275]
+          - generic [ref=e276]: Update dependency lockfile
+        - button "Delete \"Update dependency lockfile\"" [ref=e277] [cursor=pointer]: ×
+      - listitem [ref=e278]:
+        - generic [ref=e279] [cursor=pointer]:
+          - checkbox "Create developer onboarding guide" [ref=e280]
+          - generic [ref=e281]: Create developer onboarding guide
+        - button "Delete \"Create developer onboarding guide\"" [ref=e282] [cursor=pointer]: ×
+      - listitem [ref=e283]:
+        - generic [ref=e284] [cursor=pointer]:
+          - checkbox "Add type checking to CI" [ref=e285]
+          - generic [ref=e286]: Add type checking to CI
+        - button "Delete \"Add type checking to CI\"" [ref=e287] [cursor=pointer]: ×
+      - listitem [ref=e288]:
+        - generic [ref=e289] [cursor=pointer]:
+          - checkbox "Refactor form validation logic" [checked] [ref=e290]
+          - generic [ref=e291]: Refactor form validation logic
+        - button "Delete \"Refactor form validation logic\"" [ref=e292] [cursor=pointer]: ×
+      - listitem [ref=e293]:
+        - generic [ref=e294] [cursor=pointer]:
+          - checkbox "Add image compression" [ref=e295]
+          - generic [ref=e296]: Add image compression
+        - button "Delete \"Add image compression\"" [ref=e297] [cursor=pointer]: ×
+      - listitem [ref=e298]:
+        - generic [ref=e299] [cursor=pointer]:
+          - checkbox "Fix hydration mismatch warning" [ref=e300]
+          - generic [ref=e301]: Fix hydration mismatch warning
+        - button "Delete \"Fix hydration mismatch warning\"" [ref=e302] [cursor=pointer]: ×
+      - listitem [ref=e303]:
+        - generic [ref=e304] [cursor=pointer]:
+          - checkbox "Implement feature flags" [checked] [ref=e305]
+          - generic [ref=e306]: Implement feature flags
+        - button "Delete \"Implement feature flags\"" [ref=e307] [cursor=pointer]: ×
+      - listitem [ref=e308]:
+        - generic [ref=e309] [cursor=pointer]:
+          - checkbox "Add browser support matrix" [ref=e310]
+          - generic [ref=e311]: Add browser support matrix
+        - button "Delete \"Add browser support matrix\"" [ref=e312] [cursor=pointer]: ×
+      - listitem [ref=e313]:
+        - generic [ref=e314] [cursor=pointer]:
+          - checkbox "Create changelog automation" [ref=e315]
+          - generic [ref=e316]: Create changelog automation
+        - button "Delete \"Create changelog automation\"" [ref=e317] [cursor=pointer]: ×
+      - listitem [ref=e318]:
+        - generic [ref=e319] [cursor=pointer]:
+          - checkbox "Fix mobile keyboard overlap" [checked] [ref=e320]
+          - generic [ref=e321]: Fix mobile keyboard overlap
+        - button "Delete \"Fix mobile keyboard overlap\"" [ref=e322] [cursor=pointer]: ×
+      - listitem [ref=e323]:
+        - generic [ref=e324] [cursor=pointer]:
+          - checkbox "Add server-side rendering" [ref=e325]
+          - generic [ref=e326]: Add server-side rendering
+        - button "Delete \"Add server-side rendering\"" [ref=e327] [cursor=pointer]: ×
+      - listitem [ref=e328]:
+        - generic [ref=e329] [cursor=pointer]:
+          - checkbox "Improve error messages" [ref=e330]
+          - generic [ref=e331]: Improve error messages
+        - button "Delete \"Improve error messages\"" [ref=e332] [cursor=pointer]: ×
+      - listitem [ref=e333]:
+        - generic [ref=e334] [cursor=pointer]:
+          - checkbox "Add retry logic to fetch wrapper" [checked] [ref=e335]
+          - generic [ref=e336]: Add retry logic to fetch wrapper
+        - button "Delete \"Add retry logic to fetch wrapper\"" [ref=e337] [cursor=pointer]: ×
+      - listitem [ref=e338]:
+        - generic [ref=e339] [cursor=pointer]:
+          - checkbox "Clean up console.log statements" [ref=e340]
+          - generic [ref=e341]: Clean up console.log statements
+        - button "Delete \"Clean up console.log statements\"" [ref=e342] [cursor=pointer]: ×
+      - listitem [ref=e343]:
+        - generic [ref=e344] [cursor=pointer]:
+          - checkbox "Write architecture decision records" [ref=e345]
+          - generic [ref=e346]: Write architecture decision records
+        - button "Delete \"Write architecture decision records\"" [ref=e347] [cursor=pointer]: ×
+      - listitem [ref=e348]:
+        - generic [ref=e349] [cursor=pointer]:
+          - checkbox "Add GitHub issue templates" [checked] [ref=e350]
+          - generic [ref=e351]: Add GitHub issue templates
+        - button "Delete \"Add GitHub issue templates\"" [ref=e352] [cursor=pointer]: ×
+      - listitem [ref=e353]:
+        - generic [ref=e354] [cursor=pointer]:
+          - checkbox "Fix sidebar collapse behavior" [ref=e355]
+          - generic [ref=e356]: Fix sidebar collapse behavior
+        - button "Delete \"Fix sidebar collapse behavior\"" [ref=e357] [cursor=pointer]: ×
+      - listitem [ref=e358]:
+        - generic [ref=e359] [cursor=pointer]:
+          - checkbox "Optimize image loading" [ref=e360]
+          - generic [ref=e361]: Optimize image loading
+        - button "Delete \"Optimize image loading\"" [ref=e362] [cursor=pointer]: ×
+      - listitem [ref=e363]:
+        - generic [ref=e364] [cursor=pointer]:
+          - checkbox "Add copy-to-clipboard button" [checked] [ref=e365]
+          - generic [ref=e366]: Add copy-to-clipboard button
+        - button "Delete \"Add copy-to-clipboard button\"" [ref=e367] [cursor=pointer]: ×
+      - listitem [ref=e368]:
+        - generic [ref=e369] [cursor=pointer]:
+          - checkbox "Create status page" [ref=e370]
+          - generic [ref=e371]: Create status page
+        - button "Delete \"Create status page\"" [ref=e372] [cursor=pointer]: ×
+      - listitem [ref=e373]:
+        - generic [ref=e374] [cursor=pointer]:
+          - checkbox "Add usage analytics dashboard" [ref=e375]
+          - generic [ref=e376]: Add usage analytics dashboard
+        - button "Delete \"Add usage analytics dashboard\"" [ref=e377] [cursor=pointer]: ×
+      - listitem [ref=e378]:
+        - generic [ref=e379] [cursor=pointer]:
+          - checkbox "Fix scroll restoration" [checked] [ref=e380]
+          - generic [ref=e381]: Fix scroll restoration
+        - button "Delete \"Fix scroll restoration\"" [ref=e382] [cursor=pointer]: ×
+      - listitem [ref=e383]:
+        - generic [ref=e384] [cursor=pointer]:
+          - checkbox "Implement offline support" [ref=e385]
+          - generic [ref=e386]: Implement offline support
+        - button "Delete \"Implement offline support\"" [ref=e387] [cursor=pointer]: ×
+      - listitem [ref=e388]:
+        - generic [ref=e389] [cursor=pointer]:
+          - checkbox "Add focus trap to modal" [ref=e390]
+          - generic [ref=e391]: Add focus trap to modal
+        - button "Delete \"Add focus trap to modal\"" [ref=e392] [cursor=pointer]: ×
+      - listitem [ref=e393]:
+        - generic [ref=e394] [cursor=pointer]:
+          - checkbox "Improve error boundary fallback UI" [checked] [ref=e395]
+          - generic [ref=e396]: Improve error boundary fallback UI
+        - button "Delete \"Improve error boundary fallback UI\"" [ref=e397] [cursor=pointer]: ×
+      - listitem [ref=e398]:
+        - generic [ref=e399] [cursor=pointer]:
+          - checkbox "Add structured logging" [ref=e400]
+          - generic [ref=e401]: Add structured logging
+        - button "Delete \"Add structured logging\"" [ref=e402] [cursor=pointer]: ×
+      - listitem [ref=e403]:
+        - generic [ref=e404] [cursor=pointer]:
+          - checkbox "Fix double submit on form" [ref=e405]
+          - generic [ref=e406]: Fix double submit on form
+        - button "Delete \"Fix double submit on form\"" [ref=e407] [cursor=pointer]: ×
+      - listitem [ref=e408]:
+        - generic [ref=e409] [cursor=pointer]:
+          - checkbox "Add sorting to table columns" [checked] [ref=e410]
+          - generic [ref=e411]: Add sorting to table columns
+        - button "Delete \"Add sorting to table columns\"" [ref=e412] [cursor=pointer]: ×
+      - listitem [ref=e413]:
+        - generic [ref=e414] [cursor=pointer]:
+          - checkbox "Create release tagging script" [ref=e415]
+          - generic [ref=e416]: Create release tagging script
+        - button "Delete \"Create release tagging script\"" [ref=e417] [cursor=pointer]: ×
+      - listitem [ref=e418]:
+        - generic [ref=e419] [cursor=pointer]:
+          - checkbox "Add CSP headers" [ref=e420]
+          - generic [ref=e421]: Add CSP headers
+        - button "Delete \"Add CSP headers\"" [ref=e422] [cursor=pointer]: ×
+      - listitem [ref=e423]:
+        - generic [ref=e424] [cursor=pointer]:
+          - checkbox "Optimize React hydration" [checked] [ref=e425]
+          - generic [ref=e426]: Optimize React hydration
+        - button "Delete \"Optimize React hydration\"" [ref=e427] [cursor=pointer]: ×
+      - listitem [ref=e428]:
+        - generic [ref=e429] [cursor=pointer]:
+          - checkbox "Add skeleton for list items" [ref=e430]
+          - generic [ref=e431]: Add skeleton for list items
+        - button "Delete \"Add skeleton for list items\"" [ref=e432] [cursor=pointer]: ×
+      - listitem [ref=e433]:
+        - generic [ref=e434] [cursor=pointer]:
+          - checkbox "Fix font loading flash" [ref=e435]
+          - generic [ref=e436]: Fix font loading flash
+        - button "Delete \"Fix font loading flash\"" [ref=e437] [cursor=pointer]: ×
+      - listitem [ref=e438]:
+        - generic [ref=e439] [cursor=pointer]:
+          - checkbox "Create backup automation" [checked] [ref=e440]
+          - generic [ref=e441]: Create backup automation
+        - button "Delete \"Create backup automation\"" [ref=e442] [cursor=pointer]: ×
+      - listitem [ref=e443]:
+        - generic [ref=e444] [cursor=pointer]:
+          - checkbox "Add user activity log" [ref=e445]
+          - generic [ref=e446]: Add user activity log
+        - button "Delete \"Add user activity log\"" [ref=e447] [cursor=pointer]: ×
+      - listitem [ref=e448]:
+        - generic [ref=e449] [cursor=pointer]:
+          - checkbox "Test on Safari browser" [ref=e450]
+          - generic [ref=e451]: Test on Safari browser
+        - button "Delete \"Test on Safari browser\"" [ref=e452] [cursor=pointer]: ×
+      - listitem [ref=e453]:
+        - generic [ref=e454] [cursor=pointer]:
+          - checkbox "Fix stale cache after mutation" [checked] [ref=e455]
+          - generic [ref=e456]: Fix stale cache after mutation
+        - button "Delete \"Fix stale cache after mutation\"" [ref=e457] [cursor=pointer]: ×
+      - listitem [ref=e458]:
+        - generic [ref=e459] [cursor=pointer]:
+          - checkbox "Add email notification settings" [ref=e460]
+          - generic [ref=e461]: Add email notification settings
+        - button "Delete \"Add email notification settings\"" [ref=e462] [cursor=pointer]: ×
+      - listitem [ref=e463]:
+        - generic [ref=e464] [cursor=pointer]:
+          - checkbox "Create data export formats" [ref=e465]
+          - generic [ref=e466]: Create data export formats
+        - button "Delete \"Create data export formats\"" [ref=e467] [cursor=pointer]: ×
+      - listitem [ref=e468]:
+        - generic [ref=e469] [cursor=pointer]:
+          - checkbox "Improve mobile navigation drawer" [checked] [ref=e470]
+          - generic [ref=e471]: Improve mobile navigation drawer
+        - button "Delete \"Improve mobile navigation drawer\"" [ref=e472] [cursor=pointer]: ×
+      - listitem [ref=e473]:
+        - generic [ref=e474] [cursor=pointer]:
+          - checkbox "Add environment variable validation" [ref=e475]
+          - generic [ref=e476]: Add environment variable validation
+        - button "Delete \"Add environment variable validation\"" [ref=e477] [cursor=pointer]: ×
+      - listitem [ref=e478]:
+        - generic [ref=e479] [cursor=pointer]:
+          - checkbox "Set up error tracking service" [ref=e480]
+          - generic [ref=e481]: Set up error tracking service
+        - button "Delete \"Set up error tracking service\"" [ref=e482] [cursor=pointer]: ×
+      - listitem [ref=e483]:
+        - generic [ref=e484] [cursor=pointer]:
+          - checkbox "Fix checkbox alignment issue" [checked] [ref=e485]
+          - generic [ref=e486]: Fix checkbox alignment issue
+        - button "Delete \"Fix checkbox alignment issue\"" [ref=e487] [cursor=pointer]: ×
+      - listitem [ref=e488]:
+        - generic [ref=e489] [cursor=pointer]:
+          - checkbox "Add bulk action toolbar" [ref=e490]
+          - generic [ref=e491]: Add bulk action toolbar
+        - button "Delete \"Add bulk action toolbar\"" [ref=e492] [cursor=pointer]: ×
+      - listitem [ref=e493]:
+        - generic [ref=e494] [cursor=pointer]:
+          - checkbox "Create responsive table wrapper" [ref=e495]
+          - generic [ref=e496]: Create responsive table wrapper
+        - button "Delete \"Create responsive table wrapper\"" [ref=e497] [cursor=pointer]: ×
+      - listitem [ref=e498]:
+        - generic [ref=e499] [cursor=pointer]:
+          - checkbox "Document component props" [checked] [ref=e500]
+          - generic [ref=e501]: Document component props
+        - button "Delete \"Document component props\"" [ref=e502] [cursor=pointer]: ×
+      - listitem [ref=e503]:
+        - generic [ref=e504] [cursor=pointer]:
+          - checkbox "Fix session timeout handling" [ref=e505]
+          - generic [ref=e506]: Fix session timeout handling
+        - button "Delete \"Fix session timeout handling\"" [ref=e507] [cursor=pointer]: ×
+      - listitem [ref=e508]:
+        - generic [ref=e509] [cursor=pointer]:
+          - checkbox "Add optimistic UI updates" [ref=e510]
+          - generic [ref=e511]: Add optimistic UI updates
+        - button "Delete \"Add optimistic UI updates\"" [ref=e512] [cursor=pointer]: ×
+      - listitem [ref=e513]:
+        - generic [ref=e514] [cursor=pointer]:
+          - checkbox "Improve empty search results" [checked] [ref=e515]
+          - generic [ref=e516]: Improve empty search results
+        - button "Delete \"Improve empty search results\"" [ref=e517] [cursor=pointer]: ×
+      - listitem [ref=e518]:
+        - generic [ref=e519] [cursor=pointer]:
+          - checkbox "Create automated dependency updates" [ref=e520]
+          - generic [ref=e521]: Create automated dependency updates
+        - button "Delete \"Create automated dependency updates\"" [ref=e522] [cursor=pointer]: ×
+      - listitem [ref=e523]:
+        - generic [ref=e524] [cursor=pointer]:
+          - checkbox "Add tooltip components" [ref=e525]
+          - generic [ref=e526]: Add tooltip components
+        - button "Delete \"Add tooltip components\"" [ref=e527] [cursor=pointer]: ×
+      - listitem [ref=e528]:
+        - generic [ref=e529] [cursor=pointer]:
+          - checkbox "Fix race condition in debounce" [checked] [ref=e530]
+          - generic [ref=e531]: Fix race condition in debounce
+        - button "Delete \"Fix race condition in debounce\"" [ref=e532] [cursor=pointer]: ×
+    - generic [ref=e533]:
+      - generic [ref=e534]: 66 items left
+      - button "Clear completed" [ref=e535] [cursor=pointer]
+  - button "Open feedback form" [ref=e20] [cursor=pointer]: 💬
+  - alert [ref=e21]
