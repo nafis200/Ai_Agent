@@ -904,6 +904,30 @@ button:disabled {
   animation: fade-up 0.3s ease-out both;
 }
 
+/* The tool calls the model made, shown above its answer. */
+.brainstorm-tools {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.brainstorm-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--toggle-bg);
+  color: var(--muted);
+  font-size: 11px;
+  animation: fade-up 0.3s ease-out both;
+}
+
 .brainstorm-form {
   display: flex;
   gap: 8px;

@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { captureExchange } from "./capture";
 import { logExchange, type AiLogErrorKind } from "./log";
+import {
+  parseToolArguments,
+  runSearchTodos,
+  SEARCH_TODOS_TOOL,
+  SEARCH_TODOS_TOOL_DEFINITION,
+  type ToolTodo,
+} from "./tools";
 
 /**
  * The AI gateway for the whole app.
@@ -49,6 +56,35 @@ const BRAINSTORM_MAX_TOKENS = 8192;
 export type AiMessage = {
   role: "system" | "user" | "assistant";
   content: string;
+};
+
+/**
+ * A tool call the model asked for.
+ *
+ * It is recorded separately from the reply so the browser can show what the
+ * AI actually searched for, and so the log shows the same.
+ */
+export type AiToolCall = {
+  /** The tool that was called. */
+  name: string;
+  /** The arguments the model sent, as JSON. */
+  arguments: string;
+  /** The result of the call, as JSON. */
+  result: string;
+};
+
+/**
+ * A message the model sent, together with any tool calls it made.
+ *
+ * The API requires the assistant turn that carried a tool call to be sent back
+ * verbatim when the tool's result is supplied, so the raw tool call is kept
+ * rather than reconstructed.
+ */
+type ChatTurn = {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: OpenAI.Chat.Completions.ChatCompletionMessageToolCall[];
+  tool_call_id?: string;
 };
 
 export type AiUsage = {
@@ -121,8 +157,10 @@ type UpstreamCapture = {
 /** The payload sent to the provider. */
 type UpstreamRequestPayload = {
   model: string;
-  messages: AiMessage[];
+  messages: ChatTurn[];
   max_tokens: number;
+  /** The tools the model was offered, when any. */
+  tools?: typeof SEARCH_TODOS_TOOL_DEFINITION[];
 };
 
 /**
@@ -225,37 +263,187 @@ function readReasoning(message: { content?: unknown }): string | undefined {
 }
 
 /**
+ * How many times the model may call a tool before it has to answer.
+ *
+ * Each round trip is a second call to the model, so the limit keeps a
+ * confused model from searching forever. In practice one or two rounds are
+ * enough: the tool returns the total count and the next page number, so the
+ * model can fetch what it needs in a single extra call.
+ *
+ * The loop runs one round beyond this, and that last round is the one the
+ * model answers in. A model that asks for a tool on every round never gets
+ * there, and that is reported as a runaway search.
+ */
+const MAX_TOOL_ROUNDS = 5;
+
+/**
+ * Reads the query out of a tool call's arguments.
+ */
+function readQuery(rawArguments: string): string | undefined {
+  const args = parseToolArguments(rawArguments);
+  return typeof args.query === "string" && args.query.trim() ? args.query : undefined;
+}
+
+/**
+ * Reads the effective query out of a tool result.
+ *
+ * The result carries the query the search actually ran, which is the earlier
+ * query merged with the current one. That is the topic a follow-up search
+ * continues; the raw query the model sent would drop the earlier terms.
+ */
+function readEffectiveQuery(result: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const value = (parsed as { effectiveQuery?: unknown }).effectiveQuery;
+    if (typeof value === "string" && value.trim()) return value;
+  } catch {
+    // A result that is not JSON carries no query.
+  }
+  return undefined;
+}
+
+/**
+ * Finds the query of the most recent search in the conversation.
+ *
+ * The earlier turns carry the tool calls the model made, followed by the tool
+ * results. The result holds the *effective* query — the earlier query merged
+ * with the one the model sent — so it is preferred over the raw arguments.
+ * Reading only the raw arguments would drop the earlier terms at every
+ * request boundary, and a follow-up would silently widen back to everything.
+ */
+function findLastQuery(turns: ChatTurn[]): string | undefined {
+  // The tool result of a call follows the assistant turn that made it, so the
+  // turns are walked backwards and the first result found is the last search.
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (turn.role !== "tool" || typeof turn.content !== "string") continue;
+
+    const effective = readEffectiveQuery(turn.content);
+    if (effective) return effective;
+  }
+
+  // No result carried a query, so fall back to the arguments of the calls.
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (!turn.tool_calls) continue;
+
+    for (const call of turn.tool_calls) {
+      if (call.type !== "function") continue;
+      if (call.function.name !== SEARCH_TODOS_TOOL) continue;
+
+      const query = readQuery(call.function.arguments);
+      if (query) return query;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Runs the tool the model asked for and returns its result as a JSON string.
+ *
+ * An unknown tool name gets an error result rather than an exception: the
+ * model is told what went wrong and can recover, rather than the whole
+ * request failing.
+ *
+ * `previousQuery` is the query of the search that came before, and is filled
+ * in by the caller when the model did not name one itself. It keeps a
+ * follow-up question on the topic of the earlier search.
+ */
+function executeToolCall(
+  name: string,
+  rawArguments: string,
+  todos: ToolTodo[],
+  previousQuery?: string,
+  question?: string,
+): string {
+  if (name !== SEARCH_TODOS_TOOL) {
+    return JSON.stringify({
+      error: `Unknown tool "${name}". The only available tool is "${SEARCH_TODOS_TOOL}".`,
+    });
+  }
+
+  const args = parseToolArguments(rawArguments);
+
+  // The model did not say which search it is continuing, so the last one is
+  // used. A search that names a `previousQuery` of its own is left alone, and
+  // an empty one starts a fresh search instead of continuing the earlier one.
+  if (previousQuery && typeof args.previousQuery !== "string") {
+    args.previousQuery = previousQuery;
+  }
+
+  return JSON.stringify(runSearchTodos(todos, args, question));
+}
+
+/**
  * Sends a request to the Chat Completions API and returns the assistant's reply.
  *
  * The system prompt is sent as a leading `system` message, which is how the
  * Chat Completions API expects guidance to be delivered.
+ *
+ * When `tools` are given, the model may call one. The call is executed here
+ * and its result is sent back, and the model is asked again — up to
+ * `MAX_TOOL_ROUNDS` times — until it produces an answer. This is the standard
+ * tool-calling loop of the Chat Completions API.
  *
  * The raw upstream exchange is returned alongside the reply, and is attached to
  * every error that is thrown, so the caller can log the whole call whether it
  * succeeded or failed.
  */
 async function createAiCompletion(
-  chatMessages: AiMessage[],
+  chatMessages: ChatTurn[],
   options: {
     model?: AiModel;
     maxTokens?: number;
     system?: string;
+    /** The tools the model may call. Omit them to disable tool calling. */
+    tools?: typeof SEARCH_TODOS_TOOL_DEFINITION[];
+    /** The todos the tools search. */
+    toolTodos?: ToolTodo[];
+    /**
+     * The user's question, used to work out a filter the model left out.
+     */
+    question?: string;
   } = {},
-): Promise<AiCompletion & { upstream: UpstreamCapture; upstreamRequest: UpstreamRequestPayload }> {
-  const { model = DEFAULT_MODEL, maxTokens = DEFAULT_MAX_TOKENS, system } = options;
+): Promise<
+  AiCompletion & {
+    upstream: UpstreamCapture;
+    upstreamRequest: UpstreamRequestPayload;
+    toolCalls: AiToolCall[];
+  }
+> {
+  const {
+    model = DEFAULT_MODEL,
+    maxTokens = DEFAULT_MAX_TOKENS,
+    system,
+    tools,
+    toolTodos = [],
+    question,
+  } = options;
 
   // The system prompt goes first in `messages`, which is how the Chat
   // Completions API expects guidance to be delivered. It must NOT also be
   // repeated in the user turn: that would send the prompt twice and weaken the
   // strict output contracts (such as "reply with exactly: NO_MATCH") the search
   // mode relies on.
-  const messages: AiMessage[] = [
+  const messages: ChatTurn[] = [
     ...(system ? [{ role: "system" as const, content: system }] : []),
+    // The tool turns are kept exactly as they are, because a tool turn has to
+    // point back at the assistant turn that asked for it.
     ...chatMessages.filter((m) => m.role !== "system"),
   ];
 
   const captured: UpstreamCapture = {};
-  const upstreamRequest: UpstreamRequestPayload = { model, messages, max_tokens: maxTokens };
+  const upstreamRequest: UpstreamRequestPayload = {
+    model,
+    messages,
+    max_tokens: maxTokens,
+    ...(tools && tools.length > 0 ? { tools } : {}),
+  };
+
+  // Every tool call the model made, in order, for the log and the browser.
+  const toolCalls: AiToolCall[] = [];
 
   try {
     // The client is built inside the `try` so that a missing API key — which
@@ -263,43 +451,162 @@ async function createAiCompletion(
     // and can be logged.
     const client = createClient(getApiKey(), captured);
 
-    const response = await client.chat.completions.create({
-      model,
-      messages,
-      max_tokens: maxTokens,
-    });
+    // The conversation so far, including the tool turns. It grows as the model
+    // asks for tools and their results come back.
+    const turns: ChatTurn[] = [...messages];
 
-    // The SDK's own view of the response, kept alongside the raw body so the
-    // two can be compared.
-    captured.parsed = response;
+    // The model's answer to the conversation, once it stops asking for tools.
+    let text = "";
+    let finishReason: string | undefined;
+    let responseModel: string = model;
+    let usage = { inputTokens: 0, outputTokens: 0 };
+    let reasoning: string | undefined;
 
-    const choice = response.choices[0];
+    // The query of the most recent search. It seeds the follow-up searches
+    // within this request, and it is carried over from the earlier turns of
+    // the conversation so a follow-up question stays on the same topic.
+    let lastQuery = findLastQuery(chatMessages);
 
-    // This model is a *reasoning* model: it spends a large part of its token
-    // budget thinking, and only then emits the answer. When the budget runs
-    // out during that thinking phase the provider returns `finish_reason:
-    // "length"` with `content` still null — there is no answer at all, not
-    // merely a short one. That is reported as an error rather than as an
-    // empty reply, so the client can tell the two apart.
-    if (choice?.finish_reason === "length") {
+    // Whether the model kept asking for tools until the round limit ran out.
+    // It is tracked so the loop is reported as a runaway search rather than
+    // as an empty reply.
+    let exhausted = false;
+
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const response = await client.chat.completions.create({
+        model,
+        messages: turns as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+        max_tokens: maxTokens,
+        ...(tools && tools.length > 0 ? { tools } : {}),
+      });
+
+      // The SDK's own view of the response, kept alongside the raw body so the
+      // two can be compared.
+      captured.parsed = response;
+
+      const choice = response.choices[0];
+
+      // This model is a *reasoning* model: it spends a large part of its token
+      // budget thinking, and only then emits the answer. When the budget runs
+      // out during that thinking phase the provider returns `finish_reason:
+      // "length"` with `content` still null — there is no answer at all, not
+      // merely a short one. That is reported as an error rather than as an
+      // empty reply, so the client can tell the two apart.
+      if (choice?.finish_reason === "length") {
+        throw new AiApiError(
+          "The AI reply was cut off before it finished thinking. Try again, or ask a shorter question.",
+          502,
+          captured,
+          upstreamRequest,
+        );
+      }
+
+      responseModel = response.model ?? model;
+      usage = {
+        inputTokens: response.usage?.prompt_tokens ?? 0,
+        outputTokens: response.usage?.completion_tokens ?? 0,
+      };
+
+      const requestedCalls = choice?.message.tool_calls ?? [];
+
+      // The model asked for a tool: run it, send the result back and ask again.
+      if (choice?.finish_reason === "tool_calls" && requestedCalls.length > 0) {
+        // The assistant turn that carried the tool call has to be sent back
+        // verbatim, so it is kept exactly as the provider returned it.
+        turns.push({
+          role: "assistant",
+          content: choice.message.content ?? null,
+          tool_calls: requestedCalls,
+        });
+
+        for (const call of requestedCalls) {
+          // The SDK types a tool call as a union of the function form and the
+          // custom-tool form. Only the function form carries the name and the
+          // arguments this app knows how to run, so the other form is
+          // answered with an error instead of being executed.
+          if (call.type !== "function") {
+            const result = JSON.stringify({
+              error: `Unsupported tool call type "${call.type}".`,
+            });
+
+            toolCalls.push({
+              name: "unknown",
+              arguments: JSON.stringify({ type: call.type }),
+              result,
+            });
+
+            turns.push({
+              role: "tool",
+              content: result,
+              tool_call_id: call.id,
+            });
+
+            continue;
+          }
+
+          const result = executeToolCall(
+            call.function.name,
+            call.function.arguments,
+            toolTodos,
+            lastQuery,
+            question,
+          );
+
+          // The topic that a later search continues is the query the search
+          // actually ran, which is the earlier query merged with this one.
+          // Carrying the raw query instead would drop the earlier terms on
+          // the next follow-up.
+          lastQuery = readEffectiveQuery(result) ?? lastQuery;
+
+          toolCalls.push({
+            name: call.function.name,
+            arguments: call.function.arguments,
+            result,
+          });
+
+          turns.push({
+            role: "tool",
+            content: result,
+            tool_call_id: call.id,
+          });
+        }
+
+        // The upstream payload grows with every round, so the recorded request
+        // is the one that was actually sent last.
+        upstreamRequest.messages = turns;
+
+        // The model asked for a tool on the last round it was allowed, so it
+        // never got to answer.
+        if (round === MAX_TOOL_ROUNDS) exhausted = true;
+
+        continue;
+      }
+
+      if (!choice || choice.finish_reason !== "stop") {
+        throw new AiApiError(
+          `The model did not complete the request (finish_reason: ${choice?.finish_reason ?? "none"}).`,
+          502,
+          captured,
+          upstreamRequest,
+        );
+      }
+
+      text = (choice.message.content ?? "").trim();
+      finishReason = choice.finish_reason;
+      reasoning = readReasoning(choice.message);
+      break;
+    }
+
+    // The model asked for a tool on every round and never answered. That is
+    // a runaway search, not an empty reply, and it is reported as such.
+    if (exhausted) {
       throw new AiApiError(
-        "The AI reply was cut off before it finished thinking. Try again, or ask a shorter question.",
+        "The AI kept searching instead of answering. Try asking a more specific question.",
         502,
         captured,
         upstreamRequest,
       );
     }
-
-    if (!choice || choice.finish_reason !== "stop") {
-      throw new AiApiError(
-        `The model did not complete the request (finish_reason: ${choice?.finish_reason ?? "none"}).`,
-        502,
-        captured,
-        upstreamRequest,
-      );
-    }
-
-    const text = (choice.message.content ?? "").trim();
 
     // A completed response with no text is not a usable answer either.
     if (!text) {
@@ -308,18 +615,16 @@ async function createAiCompletion(
 
     return {
       text,
-      model: response.model ?? model,
+      model: responseModel,
       finishReason: "stop",
-      usage: {
-        inputTokens: response.usage?.prompt_tokens ?? 0,
-        outputTokens: response.usage?.completion_tokens ?? 0,
-      },
+      usage,
       // Reasoning models return their thinking separately from the answer.
       // It is not shown to the user by default, but it is returned so the
       // caller can show it on request.
-      reasoning: readReasoning(choice.message),
+      reasoning,
       upstream: captured,
       upstreamRequest,
+      toolCalls,
     };
   } catch (error) {
     if (error instanceof AiApiError) throw error;
@@ -339,16 +644,42 @@ async function createAiCompletion(
 
 type RequestBody = {
   question?: string;
-  todos?: string[];
+  /**
+   * The todos to work with.
+   *
+   * They can be sent as plain strings, or as objects when the caller wants the
+   * tool to filter on the done flag or a creation date.
+   */
+  todos?: (string | { id?: string; text?: string; done?: boolean; createdAt?: string })[];
+  /**
+   * The todos the `search_todos` tool searches.
+   *
+   * It is sent separately from `todos` so the tool can filter on the done
+   * flag and the creation date, while the prompt keeps the plain text list.
+   */
+  toolTodos?: { id?: string; text?: string; done?: boolean; createdAt?: string }[];
   /** "search" biases the answer toward picking matching todos. */
   mode?: "search" | "chat" | "brainstorm";
+  /**
+   * Whether the model may call the `search_todos` tool.
+   *
+   * The chat modes use it so the model can look things up instead of relying
+   * on a list pasted into the prompt. The search mode does not need it: it
+   * already receives the whole list and picks from it.
+   */
+  useTools?: boolean;
   /**
    * Earlier turns of the conversation, oldest first.
    *
    * Only the brainstorm mode uses this, so the chat stays coherent across
-   * follow-up questions.
+   * follow-up questions. A turn that carried tool calls keeps them, so the
+   * model can see what it searched for and build on it.
    */
-  history?: { role: "user" | "assistant"; content: string }[];
+  history?: {
+    role: "user" | "assistant";
+    content: string;
+    toolCalls?: { name: string; arguments: string; result: string }[];
+  }[];
 };
 
 /**
@@ -364,6 +695,101 @@ const MAX_TODO_LENGTH = 200;
 const MAX_HISTORY_TURNS = 20;
 /** How long a single history turn may be. */
 const MAX_HISTORY_LENGTH = 2000;
+
+/**
+ * Shrinks a tool result so it fits into the history budget.
+ *
+ * A tool result is JSON, and cutting one off by character count would leave
+ * invalid JSON in the conversation — a truncated string, an unterminated
+ * object. The model would then be reading a corrupt result. So an oversized
+ * result is rebuilt instead: the structured part is kept whole and the list of
+ * results is trimmed to the todos that fit.
+ */
+function compactToolResult(result: string, maxLength: number): string {
+  if (result.length <= maxLength) return result;
+
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (typeof parsed !== "object" || parsed === null) return result;
+
+    const source = parsed as {
+      results?: unknown;
+      total?: unknown;
+      page?: unknown;
+      pageSize?: unknown;
+      totalPages?: unknown;
+      hasMore?: unknown;
+      filter?: unknown;
+      effectiveQuery?: unknown;
+      note?: unknown;
+    };
+
+    const results = Array.isArray(source.results) ? source.results : [];
+
+    // The results are dropped from the end until the whole thing fits. The
+    // counts stay, so the model still knows how many there were in total.
+    const kept = results.slice(0, Math.max(0, results.length - 1));
+    const compact = {
+      ...source,
+      results: kept,
+      truncated: results.length - kept.length,
+    };
+
+    const serialized = JSON.stringify(compact);
+
+    if (serialized.length <= maxLength) return serialized;
+
+    // Even without any results it is too long, so only the counts are kept.
+    const minimal = JSON.stringify({
+      total: source.total,
+      page: source.page,
+      pageSize: source.pageSize,
+      totalPages: source.totalPages,
+      hasMore: source.hasMore,
+      filter: source.filter,
+      effectiveQuery: source.effectiveQuery,
+      note: source.note,
+      truncated: results.length,
+    });
+
+    return minimal.length <= maxLength ? minimal : JSON.stringify({ note: "The result was too large to keep." });
+  } catch {
+    // A result that is not JSON cannot be rebuilt, so it is cut off.
+    return result.slice(0, maxLength);
+  }
+}
+
+/**
+ * Normalizes the todos the browser sent into the shape the tool searches.
+ *
+ * The browser may send plain strings or objects, and it may send more than the
+ * limit allows, so every entry is checked and the list is trimmed and
+ * truncated before it is used.
+ */
+function normalizeTodos(
+  todos: (string | { id?: string; text?: string; done?: boolean; createdAt?: string })[],
+): ToolTodo[] {
+  return todos
+    .map((todo, index) => {
+      if (typeof todo === "string") {
+        return { id: `todo-${index}`, text: todo, done: false };
+      }
+
+      if (typeof todo === "object" && todo !== null) {
+        return {
+          id: typeof todo.id === "string" ? todo.id : `todo-${index}`,
+          text: typeof todo.text === "string" ? todo.text : "",
+          done: todo.done === true,
+          ...(typeof todo.createdAt === "string" ? { createdAt: todo.createdAt } : {}),
+        };
+      }
+
+      return null;
+    })
+    .filter((todo): todo is ToolTodo => todo !== null && todo.text.length > 0)
+    .slice(0, MAX_TODOS)
+    .map((todo) => ({ ...todo, text: todo.text.slice(0, MAX_TODO_LENGTH) }));
+}
 
 /**
  * Works out which kind of failure an error represents, for the log.
@@ -440,7 +866,7 @@ export async function POST(request: Request) {
   if (!question) {
     const error = "A question is required.";
     await captureExchange(
-      { mode: body.mode, question, todos: body.todos },
+      { mode: body.mode, question, todos: [] },
       { error },
       400,
     );
@@ -459,7 +885,7 @@ export async function POST(request: Request) {
   if (question.length > MAX_QUESTION_LENGTH) {
     const error = `The question is too long (max ${MAX_QUESTION_LENGTH} characters).`;
     await captureExchange(
-      { mode: body.mode, question, todos: body.todos },
+      { mode: body.mode, question, todos: [] },
       { error },
       413,
     );
@@ -476,14 +902,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ error }, { status: 413 });
   }
 
-  const todos = Array.isArray(body.todos)
-    ? body.todos
-        .filter((t): t is string => typeof t === "string")
-        .slice(0, MAX_TODOS)
-        .map((t) => t.slice(0, MAX_TODO_LENGTH))
-    : [];
+  // The todos arrive either as plain strings or as objects. Both are
+  // normalized into the structured form the tool searches, and the plain
+  // text form is kept for the prompt.
+  const parsedTodos: ToolTodo[] = normalizeTodos(
+    Array.isArray(body.todos) ? body.todos : [],
+  );
+
+  // The tool searches its own list, which the browser sends separately so the
+  // done flag and the id travel with it. When it is missing the prompt list is
+  // used, so the tool still has something to search.
+  const toolTodos: ToolTodo[] = Array.isArray(body.toolTodos)
+    ? normalizeTodos(body.toolTodos)
+    : parsedTodos;
+
+  const todos = parsedTodos.map((todo) => todo.text);
 
   const list = todos.length ? todos.join(", ") : "the todo list is empty";
+
+  // The tool is offered in the chat modes, where the model answers questions
+  // about the list. The search mode does not need it: it already receives the
+  // whole list and picks the matching todos itself.
+  const useTools = body.useTools === true && mode !== "search";
+  const tools = useTools ? [SEARCH_TODOS_TOOL_DEFINITION] : undefined;
 
   const system =
     mode === "search"
@@ -504,13 +945,47 @@ export async function POST(request: Request) {
           "Keep answers under 120 words. If the question is unrelated to the list, say so briefly. " +
           "Reply in plain text without Markdown formatting.";
 
+  // The chat modes are told how to use the tool. Without this the model tends
+  // to answer from the prompt list alone and never searches, which defeats the
+  // point of having the tool.
+  const toolInstructions = useTools
+    ? " You have a `search_todos` tool that searches the user's todo list. " +
+      "Call it whenever the answer depends on which todos exist — for example when the user asks " +
+      "what is on their list, what they still have to do, or to find something by keyword or phrase. " +
+      "The tool supports a rich query: quoted phrases for an exact match, AND and OR to combine terms, " +
+      "parentheses to group alternatives, -term to exclude a term and term* for a prefix match. " +
+      "Its results are paginated, so when it reports that there are more matches, call it again with " +
+      "the next page. " +
+      "Base your answer on what the tool returns, and name the todos it found. " +
+      "When the user refers back to an earlier search — with words like \"those\", \"them\" or \"of \" + " +
+      "those\" — pass the earlier query as `previousQuery` so the search stays on the same topic, " +
+      "and only change what the question adds, such as the done status."
+    : "";
+
+  const systemWithTool = tools ? system + toolInstructions : system;
+
   // The brainstorm mode keeps the earlier turns so follow-up questions still
   // know what "that" or "it" refers to. The other modes are single-turn.
-  const history: AiMessage[] =
+  //
+  // A turn that used the search tool is replayed as an assistant turn with
+  // its tool calls, followed by the tool results. Without this the model
+  // cannot see what it searched for earlier, so a follow-up like "which of
+  // those are still open?" loses the topic and searches for everything.
+  //
+  // The counter makes every replayed tool call id unique across the whole
+  // conversation: two different tool turns that share an id would point at the
+  // same call, which the API rejects.
+  let historyCallId = 0;
+
+  const history: ChatTurn[] =
     mode === "brainstorm" && Array.isArray(body.history)
       ? body.history
           .filter(
-            (turn): turn is { role: "user" | "assistant"; content: string } =>
+            (turn): turn is {
+              role: "user" | "assistant";
+              content: string;
+              toolCalls?: { name: string; arguments: string; result: string }[];
+            } =>
               typeof turn === "object" &&
               turn !== null &&
               (turn.role === "user" || turn.role === "assistant") &&
@@ -518,10 +993,55 @@ export async function POST(request: Request) {
               turn.content.trim().length > 0,
           )
           .slice(-MAX_HISTORY_TURNS)
-          .map((turn) => ({
-            role: turn.role,
-            content: turn.content.slice(0, MAX_HISTORY_LENGTH),
-          }))
+          .flatMap((turn) => {
+            const content = turn.content.slice(0, MAX_HISTORY_LENGTH);
+
+            if (turn.role !== "assistant" || !turn.toolCalls || turn.toolCalls.length === 0) {
+              return [{ role: turn.role, content }];
+            }
+
+            // The tool calls are replayed in the shape the API expects: the
+            // assistant turn that made them, then one tool turn per call.
+            const validCalls = turn.toolCalls.filter(
+              (call) =>
+                typeof call?.name === "string" &&
+                typeof call?.arguments === "string" &&
+                typeof call?.result === "string",
+            );
+
+            if (validCalls.length === 0) {
+              return [{ role: turn.role, content }];
+            }
+
+            // The call ids have to be unique across the whole conversation.
+            // Reusing one id per turn would make two different tool turns
+            // point at the same call, which the API rejects.
+            const toolCalls = validCalls.map((call) => ({
+              id: `call-history-${historyCallId++}`,
+              type: "function" as const,
+              function: {
+                name: call.name,
+                arguments: call.arguments.slice(0, MAX_HISTORY_LENGTH),
+              },
+            }));
+
+            // Each tool turn has to point back at the call it answers, so the
+            // ids are matched by position.
+            const results: ChatTurn[] = validCalls.map((call, index) => ({
+              role: "tool",
+              content: compactToolResult(call.result, MAX_HISTORY_LENGTH),
+              tool_call_id: toolCalls[index].id,
+            }));
+
+            return [
+              {
+                role: "assistant" as const,
+                content,
+                tool_calls: toolCalls as OpenAI.Chat.Completions.ChatCompletionMessageToolCall[],
+              },
+              ...results,
+            ];
+          })
       : [];
 
   // The effective request: the todos and the mode as the model will really
@@ -530,6 +1050,7 @@ export async function POST(request: Request) {
     mode,
     question,
     todos,
+    useTools,
     history: history.map((turn) => ({ role: turn.role, content: turn.content })),
   };
 
@@ -552,7 +1073,7 @@ export async function POST(request: Request) {
               : `Current todos: ${list}\n\nQuestion: ${question}`,
         },
       ],
-      { system, maxTokens },
+      { system: systemWithTool, maxTokens, tools, toolTodos, question },
     );
 
     const payload = {
@@ -560,6 +1081,9 @@ export async function POST(request: Request) {
       model: result.model,
       usage: result.usage,
       ...(result.reasoning ? { reasoning: result.reasoning } : {}),
+      // The tool calls the model made, so the browser can show what it
+      // searched for and the log can record it.
+      ...(result.toolCalls.length > 0 ? { toolCalls: result.toolCalls } : {}),
     };
 
     // The capture is awaited so the files are on disk before the reply goes

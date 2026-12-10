@@ -9,7 +9,8 @@ Todo/
 │   │   └── ai/
 │   │       ├── capture.ts  # Writes each request/response pair to ai-captures/
 │   │       ├── log.ts      # Writes the full AI exchange to ai-logs/
-│   │       └── route.ts    # POST /api/ai — the only server route (OpenRouter proxy)
+│   │       ├── route.ts    # POST /api/ai — the only server route (OpenRouter proxy)
+│   │       └── tools.ts    # The search_todos tool: rich text query + pagination
 │   ├── globals.css        # All styles: theme variables + component classes
 │   ├── layout.tsx         # Root layout: <html data-theme="dark">, metadata, imports globals.css
 │   └── page.tsx           # Home route "/": renders TodoApp + FeedbackWidget
@@ -43,13 +44,14 @@ app/layout.tsx  (server component: RootLayout)
 └── app/page.tsx  (server component: Home, route "/")
     ├── <TodoApp />         "use client"
     │   ├── <AiAssistant />     "use client"
-    │   └── <AiSearchBar />    "use client"
+    │   ├── <AiSearchBar />    "use client"
+    │   └── <Brainstorm />     "use client"
     └── <FeedbackWidget />  "use client"
 ```
 
 - `RootLayout` sets page metadata (`title: "Todo"`, `description: "Simple in-memory todo app"`), imports `globals.css`, and renders `<html lang="en" data-theme="dark">`.
 - `Home` is the only page route. It renders the two client components next to each other. They don't share props or state.
-- `AiAssistant` and `AiSearchBar` are rendered *inside* `TodoApp`, so they receive the current todo texts as a prop.
+- `AiAssistant`, `AiSearchBar` and `Brainstorm` are rendered *inside* `TodoApp`, so they receive the current todo texts as a prop.
 
 ## State and data flow
 
@@ -60,13 +62,14 @@ All state is local `useState` inside each component. There is no context and no 
 | `TodoApp` | `todos: Todo[]`, `text` (input value), `query` (plain text filter), `aiMatches: string[] \| null`, `theme: "dark" \| "light"`, `leaving: Set<string>`, `loading`, `loadError` |
 | `AiSearchBar` | `query`, `loading`, `error` |
 | `AiAssistant` | `open`, `question`, `reply`, `loading`, `error` |
+| `Brainstorm` | `open`, `question`, `turns`, `loading`, `error`, `mounted` |
 | `FeedbackWidget` | `category`, `rating`, `hover`, `message`, `name`, `submissions`, `sent`, `open` |
 
 **Theme:** `TodoApp` owns `theme`. A `useEffect` writes it to `document.documentElement.dataset.theme`, and the CSS variables in `globals.css` switch on `[data-theme]`. This is why the theme also restyles `FeedbackWidget`, even though the widget doesn't receive the theme as a prop.
 
-**Todos:** user input → `text` → on submit, `addTodo` appends `{ id: crypto.randomUUID(), text, done: false }`. Toggle, remove and clear-completed all derive a new array from the previous one.
+**Todos:** user input → `text` → on submit, `addTodo` appends `{ id: crypto.randomUUID(), text, done: false, createdAt }`. Toggle, remove and clear-completed all derive a new array from the previous one.
 
-**Seed list:** `TodoApp` fetches `/data.json` (from `public/`) on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives.
+**Seed list:** `TodoApp` fetches `/data.json` (from `public/`) on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives. The seed file carries no dates, so the seeded todos are stamped with the load time.
 
 **Filtering:** the visible list is the intersection of two filters. `aiMatches` holds the todos the AI picked (from `AiSearchBar`, stored as `null` when no AI search is active), and `query` holds the plain text filter. Filtering only affects what is *shown* — every todo stays in state, so clearing a search restores the full list and "Clear completed" still sees everything.
 
@@ -74,14 +77,21 @@ All state is local `useState` inside each component. There is no context and no 
 
 ```text
 AiSearchBar / AiAssistant / Brainstorm  "use client"
-    └── fetch POST /api/ai  (question + todos + mode)
+    └── fetch POST /api/ai  (question + todos + mode [+ toolTodos + useTools + history])
         └── app/api/ai/route.ts          (server component)
+            ├── app/api/ai/tools.ts      (the search_todos tool, run when the model calls it)
             ├── app/api/ai/capture.ts    (writes ai-captures/<timestamp>-<mode>/)
             ├── app/api/ai/log.ts        (writes ai-logs/<timestamp>-<mode>/)
             └── OpenRouter API (nvidia/nemotron-3.5-super-vl:free)
 ```
 
 The client components never import the Route Handler and never read the API key. The Route Handler is the only thing that touches the network, and it reads `OPENROUTER_API_KEY` on the server. See [AI integration](ai.md).
+
+### The search tool
+
+`app/api/ai/tools.ts` holds `search_todos`, the one tool the model can call. It is offered to the model in the `chat` and `brainstorm` modes, and it searches the todos the browser sent with the request — the app keeps its list in React memory, so there is no database for the tool to query.
+
+The route runs the tool when the model asks for it, sends the result back, and asks the model again, up to five tool rounds. See [AI integration](ai.md) for the query syntax, the pagination and the follow-up handling.
 
 ### Captures
 

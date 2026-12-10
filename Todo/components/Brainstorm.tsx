@@ -22,11 +22,38 @@ type Turn = {
   content: string;
   /** The model's reasoning, shown only when the user asks for it. */
   reasoning?: string;
+  /** The tools the model called while producing this turn. */
+  toolCalls?: AiToolCall[];
+};
+
+/**
+ * A tool call the model made, as the route reports it.
+ */
+type AiToolCall = {
+  name: string;
+  /** The arguments the model sent, as a JSON string. */
+  arguments: string;
+  /** The result of the call, as a JSON string. */
+  result: string;
 };
 
 type BrainstormProps = {
   /** Every todo currently in state, as plain text. */
   todos: string[];
+  /**
+   * The todos with their ids and done flags, so the search tool can filter on
+   * them.
+   */
+  toolTodos?: ToolTodo[];
+};
+
+/**
+ * A todo as the search tool sees it.
+ */
+type ToolTodo = {
+  id: string;
+  text: string;
+  done: boolean;
 };
 
 /**
@@ -43,7 +70,31 @@ function stripMarkdown(text: string): string {
 type AiReply = {
   text?: string;
   reasoning?: string;
+  toolCalls?: AiToolCall[];
 };
+
+/**
+ * Describes a tool call in one line, for the transcript.
+ *
+ * The query the model searched for is shown, because that is the part that
+ * tells the user what the AI actually looked up. The arguments are JSON, so
+ * they are parsed rather than shown raw.
+ */
+function describeToolCall(call: AiToolCall): string {
+  let query = "";
+
+  try {
+    const parsed: unknown = JSON.parse(call.arguments);
+    if (typeof parsed === "object" && parsed !== null) {
+      const value = (parsed as { query?: unknown }).query;
+      if (typeof value === "string") query = value;
+    }
+  } catch {
+    // Malformed arguments simply mean there is no query to show.
+  }
+
+  return query ? `Searched todos for "${query}"` : "Searched todos";
+}
 
 /**
  * Reads the error message out of a failed response.
@@ -80,9 +131,23 @@ async function readReply(response: Response): Promise<AiReply> {
   const reply = data as AiReply;
   const reasoning = typeof reply.reasoning === "string" ? reply.reasoning.trim() : "";
 
+  // The tool calls are read defensively: the route only sends them when the
+  // model actually called a tool, and only well-formed ones.
+  const toolCalls: AiToolCall[] = Array.isArray(reply.toolCalls)
+    ? reply.toolCalls.filter(
+        (call): call is AiToolCall =>
+          typeof call === "object" &&
+          call !== null &&
+          typeof call.name === "string" &&
+          typeof call.arguments === "string" &&
+          typeof call.result === "string",
+      )
+    : [];
+
   return {
     text: typeof reply.text === "string" ? reply.text : "",
     reasoning: reasoning || undefined,
+    ...(toolCalls.length > 0 ? { toolCalls } : {}),
   };
 }
 
@@ -92,7 +157,7 @@ async function readReply(response: Response): Promise<AiReply> {
  * It renders as a full-screen overlay, because the answers are long and a
  * chat transcript needs the room.
  */
-export default function Brainstorm({ todos }: BrainstormProps) {
+export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -152,9 +217,21 @@ export default function Brainstorm({ todos }: BrainstormProps) {
           question: prompt,
           todos,
           mode: "brainstorm",
+          // The model searches the list with the `search_todos` tool instead
+          // of relying on the list pasted into the prompt.
+          useTools: true,
+          // The tool searches the structured list, so the done flag and the id
+          // travel with it.
+          toolTodos,
           // The earlier turns are sent back so the model knows what a
-          // follow-up question refers to.
-          history: turns.map((t) => ({ role: t.role, content: t.content })),
+          // follow-up question refers to. The tool calls travel with them, so
+          // a follow-up like "which of those are still open?" keeps the topic
+          // of the earlier search instead of searching for everything.
+          history: turns.map((t) => ({
+            role: t.role,
+            content: t.content,
+            ...(t.toolCalls && t.toolCalls.length > 0 ? { toolCalls: t.toolCalls } : {}),
+          })),
         }),
       });
 
@@ -173,6 +250,7 @@ export default function Brainstorm({ todos }: BrainstormProps) {
           role: "assistant",
           content: stripMarkdown(reply.text ?? ""),
           reasoning: reply.reasoning,
+          toolCalls: reply.toolCalls,
         },
       ]);
     } catch {
@@ -225,6 +303,16 @@ export default function Brainstorm({ todos }: BrainstormProps) {
 
             {turns.map((turn, i) => (
               <div key={i} className={`brainstorm-turn ${turn.role}`}>
+                {turn.toolCalls && turn.toolCalls.length > 0 && (
+                  <ul className="brainstorm-tools">
+                    {turn.toolCalls.map((call, j) => (
+                      <li key={j} className="brainstorm-tool">
+                        <span aria-hidden>🔎</span> {describeToolCall(call)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
                 <p className="brainstorm-bubble">{turn.content}</p>
 
                 {turn.reasoning && (

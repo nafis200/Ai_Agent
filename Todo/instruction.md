@@ -438,3 +438,65 @@ if user parallel req and res then batch api.
 all is store at req and res
 
 # also ensure proper ai request response logs into another folder. it will log everything
+
+
+# 4.6 Tools Calling
+
+- Now give power our brainstrom now it is just chatting tools but we give power
+
+
+# this function is responsible to do
+# sum of a and b number and returns p
+# input a, b
+# return p
+
+function get_weather(a,b) {
+  int p = a+b;
+  return p;
+}
+
+
+tools=[{
+    "name": "get_weather",
+    "description": "Get current weather",
+    "input_schema": {        # ← NOT "parameters"!
+        "type": "object",
+        "properties": {"location": {"type": "string"}},
+        "required": ["location"]
+    }
+}]
+
+
+for two sum
+
+function add_numbers(a,b){
+    return a + b;
+}
+
+tools=[{
+    "name": "add_numbers",
+    "description": "Return the sum of two numbers",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "a": {"type": "number"},
+            "b": {"type": "number"}
+        },
+        "required": ["a", "b"]
+    }
+}]
+
+
+# parallel Tools
+
+
+please implement a tool for this chat ai:
+- only 1 function which can search into my
+todo list.. it can be rich text search as well..
+with pagination support. and make sure this
+function is available as a tool in my chatbot
+
+
+- Suppose Our website 1M json data 
+
+i need only payment related data why sent 1M data to much cost i must use tool calling which search my database only payment then sent it Ai.

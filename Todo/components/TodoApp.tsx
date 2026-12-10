@@ -10,6 +10,13 @@ type Todo = {
   id: string;
   text: string;
   done: boolean;
+  /**
+   * When the todo was created, as an ISO timestamp.
+   *
+   * It is not stored anywhere — the list lives in React memory — but the AI
+   * search tool filters on it, so it travels with the todo in the request.
+   */
+  createdAt?: string;
 };
 
 type Theme = "dark" | "light";
@@ -59,12 +66,18 @@ export default function TodoApp() {
             typeof (item as Todo).text === "string" &&
             typeof (item as Todo).done === "boolean",
         );
+        // The seed file carries no dates, so the seeded todos are stamped with
+        // the moment they were loaded. That keeps the date filters usable:
+        // a todo without a date would be excluded by every date filter, and
+        // the model would report that the list is empty.
+        const loadedAt = new Date().toISOString();
+        const dated = seeded.map((todo) => ({ ...todo, createdAt: todo.createdAt ?? loadedAt }));
         // Merge rather than replace: the add form is usable while the fetch
         // is in flight, and a todo added in that window must survive. A todo
         // already in state wins over a seed entry with the same id.
         setTodos((prev) => {
           const prevIds = new Set(prev.map((t) => t.id));
-          return [...seeded.filter((s) => !prevIds.has(s.id)), ...prev];
+          return [...dated.filter((s) => !prevIds.has(s.id)), ...prev];
         });
         setLoadError(false);
         setLoading(false);
@@ -85,7 +98,10 @@ export default function TodoApp() {
     e.preventDefault();
     const value = text.trim();
     if (!value) return;
-    setTodos((prev) => [...prev, { id: crypto.randomUUID(), text: value, done: false }]);
+    setTodos((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), text: value, done: false, createdAt: new Date().toISOString() },
+    ]);
     setText("");
   };
 
@@ -146,7 +162,15 @@ export default function TodoApp() {
   return (
     <main className="container">
       <AiAssistant todos={todos.map((t) => t.text)} />
-      <Brainstorm todos={todos.map((t) => t.text)} />
+      <Brainstorm
+        todos={todos.map((t) => t.text)}
+        toolTodos={todos.map((t) => ({
+          id: t.id,
+          text: t.text,
+          done: t.done,
+          ...(t.createdAt ? { createdAt: t.createdAt } : {}),
+        }))}
+      />
       <header className="header">
         <h1>📝 Todo</h1>
         <button

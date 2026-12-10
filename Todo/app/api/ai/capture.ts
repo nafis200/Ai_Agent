@@ -30,7 +30,8 @@ export type CaptureBody = {
   mode?: string;
   question?: string;
   todos?: string[];
-  history?: { role: string; content: string }[];
+  useTools?: boolean;
+  history?: { role: string; content: string | null }[];
 };
 
 /**
@@ -44,6 +45,7 @@ function describeRequest(body: CaptureBody): string {
 
   lines.push(`mode: ${body.mode ?? "chat"}`);
   lines.push(`question: ${body.question ?? ""}`);
+  lines.push(`tools: ${body.useTools ? "enabled" : "disabled"}`);
   lines.push("");
   lines.push(`todos (${body.todos?.length ?? 0}):`);
   for (const todo of body.todos ?? []) {
@@ -54,7 +56,9 @@ function describeRequest(body: CaptureBody): string {
     lines.push("");
     lines.push(`history (${body.history.length} turn(s)):`);
     for (const turn of body.history) {
-      lines.push(`  [${turn.role}] ${turn.content}`);
+      // A tool turn carries no text of its own, so it is marked rather than
+      // printed as "null".
+      lines.push(`  [${turn.role}] ${turn.content ?? "(tool result)"}`);
     }
   }
 

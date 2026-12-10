@@ -1,6 +1,6 @@
 # Todo
 
-A small single-page todo app built with Next.js 15 (App Router) and React 19. You can add, complete, delete and clear todos, switch between a dark and light theme, search your todos with AI, ask the AI about your list, and send feedback through a floating widget. All state lives in React memory, so refreshing the page clears everything.
+A small single-page todo app built with Next.js 15 (App Router) and React 19. You can add, complete, delete and clear todos, switch between a dark and light theme, search your todos with AI, ask the AI about your list, chat with the AI in a full-screen Brainstorm overlay that can search your list with a rich text query, and send feedback through a floating widget. All state lives in React memory, so refreshing the page clears everything.
 
 ## Quick start
 

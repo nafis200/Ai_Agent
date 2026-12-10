@@ -48,13 +48,15 @@ Classes are flat and kebab-case, grouped by component. State is shown with modif
 | Footer | `.footer`, `.clear-btn` |
 | AI search (`AiSearchBar`) | `.ai-search`, `.ai-search-form`, `.ai-search-icon`, `.ai-search-input`, `.ai-search-clear`, `.ai-search-btn` |
 | AI assistant (`AiAssistant`) | `.ai`, `.ai-header`, `.ai-title`, `.ai-close`, `.ai-form`, `.ai-reply`, `.ai-context`, `.ai-launcher` |
-| Brainstorm (`Brainstorm`) | `.brainstorm-launcher`, `.brainstorm-overlay`, `.brainstorm-header`, `.brainstorm-title`, `.brainstorm-actions`, `.brainstorm-clear`, `.brainstorm-close`, `.brainstorm-transcript`, `.brainstorm-empty`, `.brainstorm-turn`, `.brainstorm-turn.user`, `.brainstorm-turn.assistant`, `.brainstorm-bubble`, `.brainstorm-reasoning`, `.brainstorm-thinking`, `.brainstorm-form`, `.brainstorm-input`, `.brainstorm-send` |
+| Brainstorm (`Brainstorm`) | `.brainstorm-launcher`, `.brainstorm-overlay`, `.brainstorm-header`, `.brainstorm-title`, `.brainstorm-actions`, `.brainstorm-clear`, `.brainstorm-close`, `.brainstorm-transcript`, `.brainstorm-empty`, `.brainstorm-turn`, `.brainstorm-turn.user`, `.brainstorm-turn.assistant`, `.brainstorm-bubble`, `.brainstorm-reasoning`, `.brainstorm-thinking`, `.brainstorm-tools`, `.brainstorm-tool`, `.brainstorm-form`, `.brainstorm-input`, `.brainstorm-send` |
 | Feedback (`FeedbackWidget`) | `.feedback`, `.feedback-header`, `.feedback-title`, `.feedback-close`, `.feedback-launcher`, `.feedback-form`, `.chips`, `.chip`, `.chip.active`, `.stars`, `.star`, `.star.filled`, `.feedback-input`, `.feedback-textarea`, `.feedback-send`, `.feedback-thanks` |
 | Shared | `.status`, `.status.error` (used by both AI components for their status and error messages) |
 
 The AI components reuse `.feedback-input` and `.feedback-send` from the feedback widget, so their form fields match the rest of the UI.
 
 The Brainstorm overlay is the only full-screen surface in the app: `.brainstorm-overlay` is `position: fixed; inset: 0` with `z-index: 30`, and it fills the viewport with the theme background and gradient. The transcript is the scrolling middle section (`.brainstorm-transcript`), the header and the input form are fixed above and below it.
+
+`.brainstorm-tool` is the small pill that shows a tool call above the AI's answer. It is a rounded border-only badge using `--border`, `--toggle-bg` and `--muted`, so it reads as a quiet annotation rather than part of the conversation. The list of them (`.brainstorm-tools`) is a column above the answer bubble.
 
 ## Animations
 

@@ -15,11 +15,13 @@ None.
 ### Types
 
 ```ts
-type Todo = { id: string; text: string; done: boolean };
+type Todo = { id: string; text: string; done: boolean; createdAt?: string };
 type Theme = "dark" | "light";
 const LEAVE_MS = 220; // must match the `item-out` animation duration in globals.css
 const DATA_URL = "/data.json";
 ```
+
+`createdAt` is an ISO timestamp set when the todo is created. It is not stored anywhere — the list lives in React memory — but the AI search tool filters on it, so it travels with the todo in the request.
 
 ### State
 
@@ -38,13 +40,14 @@ const DATA_URL = "/data.json";
 
 - **Header:** the "📝 Todo" title and a round theme toggle button (🌙 in dark mode, ☀️ in light mode). The button's `aria-label` names the theme it will switch to. The icon is wrapped in `<span className="theme-icon" key={theme}>`; changing the key remounts it, which replays its spin-in animation.
 - **Theme sync:** a `useEffect` sets `document.documentElement.dataset.theme` whenever `theme` changes.
-- **Seed list:** a `useEffect` fetches `/data.json` on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives. A malformed or missing file leaves the list empty and sets `loadError`.
-- **Add form:** the input has `autoFocus`. The Add button is disabled while the trimmed input is empty. `addTodo` calls `preventDefault`, trims the text, ignores empty values, appends the new todo with a `crypto.randomUUID()` id, and clears the input.
+- **Seed list:** a `useEffect` fetches `/data.json` on mount and merges the result into `todos`. A todo already in state wins over a seed entry with the same id, so a todo added while the fetch is in flight survives. A malformed or missing file leaves the list empty and sets `loadError`. The seed file carries no dates, so the seeded todos are stamped with the moment they were loaded — a todo without a date would be excluded by every date filter, and the model would report the list as empty.
+- **Add form:** the input has `autoFocus`. The Add button is disabled while the trimmed input is empty. `addTodo` calls `preventDefault`, trims the text, ignores empty values, appends the new todo with a `crypto.randomUUID()` id and the current timestamp, and clears the input.
 - **List:** each `<li className="item">` gets the extra class `done` when completed. It contains a checkbox label (`toggleTodo`) and a `×` button (`removeTodo`) whose `aria-label` is `Delete "<text>"`.
 - **Animated removal:** `removeTodo` and `clearCompleted` both call `animateOut(ids)`. It adds the IDs to `leaving` (which gives each `<li>` the `leaving` class and starts the `item-out` animation), then after `LEAVE_MS` removes the todos from `todos` and the IDs from `leaving`.
 - **Filtering:** `visibleTodos` is computed with `useMemo`. If `aiMatches` is set, only todos whose text matches one of the AI-picked strings stay. The comparison is exact but runs on a normalized form of both sides (`normalizeTodoText`): whitespace is collapsed, trailing punctuation is dropped and the text is lowercased, so the model's punctuation drift does not hide a match. The plain-text `query` filter is applied on top of that. Filtering only changes what is *shown*; every todo stays in state.
 - **Footer:** shown only when there is at least one todo. It shows "N item(s) left" (with correct singular/plural) and a "Clear completed" button, which is disabled when nothing is done.
 - **AI children:** `AiAssistant` and `AiSearchBar` both receive `todos.map(t => t.text)`. `AiSearchBar` gets `onResults={setAiMatches}` and `onClear={() => setAiMatches(null)}`.
+- **Brainstorm children:** `Brainstorm` receives the todo texts as `todos` and the structured list as `toolTodos` — `{ id, text, done, createdAt }` per todo. The `toolTodos` list is what the AI search tool searches, so the done flag and the creation date travel with it.
 
 ## `AiSearchBar`
 
@@ -109,21 +112,24 @@ A floating panel that answers questions about the current todo list. Rendered by
 
 `components/Brainstorm.tsx`
 
-A full-screen chat overlay that answers *any* question, using the todo list as context. Unlike `AiAssistant`, which only answers questions about the todos, Brainstorm grounds the answer in the list when the question is about it and answers normally when it is not. Rendered by `TodoApp`.
+A full-screen chat overlay that answers *any* question, using the todo list as context. Unlike `AiAssistant`, which only answers questions about the todos, Brainstorm grounds the answer in the list when the question is about it and answers normally when it is not. It is the chatbot that offers the AI the `search_todos` tool. Rendered by `TodoApp`.
 
 ### Props
 
-| Prop | Type | Required | Purpose |
-|------|------|----------|---------|
-| `todos` | `string[]` | yes | Every todo currently in state, as plain text |
+| Prop | Type | Required | Default | Purpose |
+|------|------|----------|---------|---------|
+| `todos` | `string[]` | yes | — | Every todo currently in state, as plain text |
+| `toolTodos` | `ToolTodo[]` | no | `[]` | The todos with their ids and done flags, so the search tool can filter on them |
 
 ### Types
 
 | Type | Shape | Purpose |
 |------|-------|---------|
-| `Turn` | `{ role: "user" \| "assistant"; content: string; reasoning?: string }` | One message in the transcript |
-| `BrainstormProps` | `{ todos: string[] }` | The component's props |
-| `AiReply` | `{ text?: string; reasoning?: string }` | The shape of a successful reply from the route |
+| `Turn` | `{ role: "user" \| "assistant"; content: string; reasoning?: string; toolCalls?: AiToolCall[] }` | One message in the transcript |
+| `ToolTodo` | `{ id: string; text: string; done: boolean }` | A todo as the search tool sees it |
+| `AiToolCall` | `{ name: string; arguments: string; result: string }` | A tool call the model made |
+| `BrainstormProps` | `{ todos: string[]; toolTodos?: ToolTodo[] }` | The component's props |
+| `AiReply` | `{ text?: string; reasoning?: string; toolCalls?: AiToolCall[] }` | The shape of a successful reply from the route |
 
 ### State
 
@@ -141,11 +147,13 @@ A full-screen chat overlay that answers *any* question, using the todo list as c
 - **Closed:** renders only a 💡 launcher button (`.brainstorm-launcher`).
 - **Open:** renders a `role="dialog"` overlay with `aria-modal="true"`, through a portal onto `document.body`.
 - The portal is required: the app container has a `transform` animation, and a transformed ancestor becomes the containing block for `position: fixed`, which would size the overlay to the whole page instead of the viewport. `mounted` guards against the portal being rendered during server rendering.
-- On submit it POSTs to `/api/ai` with `mode: "brainstorm"`, the current todos and the earlier turns as `history`, so follow-up questions keep their context.
+- On submit it POSTs to `/api/ai` with `mode: "brainstorm"`, `useTools: true`, the current todos as `todos`, the structured list as `toolTodos`, and the earlier turns as `history`, so follow-up questions keep their context.
+- The history sent back includes the tool calls each turn made, so the model can see what it searched for earlier and build on it.
 - The user's question is added to the transcript immediately, so it shows while the model is thinking. If the request fails, it is removed again so the question can be retyped.
 - The transcript scrolls to the newest message whenever a turn arrives or the loading state changes.
 - `Escape` closes the overlay.
 - Replies are passed through `stripMarkdown`, and the model's `reasoning` is shown in a collapsed `<details>` block titled "Show the AI's thinking".
+- **Tool badges:** each tool call is rendered above the answer as a small pill — `🔎 Searched todos for "meeting OR standup"`. The query is read out of the call's JSON arguments; a call with no readable query shows a generic `Searched todos`.
 - **Clear** empties the transcript and clears the error. It only appears once there is something to clear.
 
 ## `FeedbackWidget`
