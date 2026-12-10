@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { captureExchange } from "./capture";
+import { logExchange, type AiLogErrorKind } from "./log";
 
 /**
  * The AI gateway for the whole app.
@@ -71,13 +72,58 @@ export type AiCompletion = {
 /** Thrown when the upstream rejects the request or the call cannot be made. */
 class AiApiError extends Error {
   readonly status: number;
+  /**
+   * The raw upstream exchange, when the failure happened after a request was
+   * sent. It is carried on the error so the caller can log it.
+   */
+  readonly upstream?: UpstreamCapture;
+  /** The payload that was sent upstream, when it was built. */
+  readonly upstreamRequest?: UpstreamRequestPayload;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    upstream?: UpstreamCapture,
+    upstreamRequest?: UpstreamRequestPayload,
+  ) {
     super(message);
     this.name = "AiApiError";
     this.status = status;
+    this.upstream = upstream;
+    this.upstreamRequest = upstreamRequest;
   }
 }
+
+/**
+ * The raw upstream exchange, as it went over the wire.
+ *
+ * The OpenAI SDK gives no way to read the raw response body: both
+ * `asResponse()` and `withResponse()` hand back a `Response` whose body the
+ * SDK has already consumed while parsing it. Intercepting `fetch` is the only
+ * place where the request body and the untouched response body are both still
+ * available, so `createCapturingFetch` fills this in.
+ */
+type UpstreamCapture = {
+  /** The exact JSON string that was sent to the provider. */
+  requestBody?: string;
+  /** The status the provider answered with. */
+  responseStatus?: number;
+  /** The provider's response body, verbatim. */
+  responseBody?: string;
+  /** The provider's request id, when it sent one. */
+  requestId?: string;
+  /** The SDK's parsed view of the response. */
+  parsed?: unknown;
+  /** How long the upstream call took, in milliseconds. */
+  durationMs?: number;
+};
+
+/** The payload sent to the provider. */
+type UpstreamRequestPayload = {
+  model: string;
+  messages: AiMessage[];
+  max_tokens: number;
+};
 
 /**
  * Reads the API key from the environment.
@@ -99,14 +145,70 @@ function getApiKey(): string {
 }
 
 /**
+ * The `fetch` implementation the SDK expects.
+ *
+ * The SDK declares this type internally but does not export it from the
+ * package root, so it is spelled out here rather than reaching into the
+ * package's internals.
+ */
+type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Builds a `fetch` that records the raw upstream exchange.
+ *
+ * The OpenAI SDK hands the request body to `fetch` already serialized to JSON,
+ * so `init.body` is the exact payload that goes on the wire. The response body
+ * is read from a clone, taken before the SDK reads the original, so the SDK's
+ * own parsing is unaffected.
+ *
+ * The request headers are deliberately **not** recorded: they carry the
+ * `Authorization: Bearer` header with the API key.
+ *
+ * When the SDK retries a failed request, this runs again and overwrites the
+ * previous attempt. The last attempt is kept, because that is the one whose
+ * response became the answer.
+ */
+function createCapturingFetch(captured: UpstreamCapture): FetchLike {
+  return async (input, init) => {
+    const started = Date.now();
+
+    if (typeof init?.body === "string") {
+      captured.requestBody = init.body;
+    }
+
+    const response = await fetch(input, init);
+
+    captured.responseStatus = response.status;
+    captured.requestId = response.headers.get("x-request-id") ?? undefined;
+
+    try {
+      // The clone is read here; the original is left untouched for the SDK.
+      captured.responseBody = await response.clone().text();
+    } catch {
+      // A body that cannot be cloned simply is not captured.
+    }
+
+    captured.durationMs = Date.now() - started;
+
+    return response;
+  };
+}
+
+/**
  * Builds the OpenRouter client.
  *
  * The SDK defaults to a 10-minute timeout with 2 retries, which would pin a
  * server slot for a long time on a slow upstream. A short timeout and a single
  * retry keep a stalled request from holding the route open.
  */
-function createClient(apiKey: string = getApiKey()): OpenAI {
-  return new OpenAI({ apiKey, baseURL: BASE_URL, timeout: 30_000, maxRetries: 1 });
+function createClient(apiKey: string = getApiKey(), captured?: UpstreamCapture): OpenAI {
+  return new OpenAI({
+    apiKey,
+    baseURL: BASE_URL,
+    timeout: 30_000,
+    maxRetries: 1,
+    ...(captured ? { fetch: createCapturingFetch(captured) } : {}),
+  });
 }
 
 /**
@@ -127,6 +229,10 @@ function readReasoning(message: { content?: unknown }): string | undefined {
  *
  * The system prompt is sent as a leading `system` message, which is how the
  * Chat Completions API expects guidance to be delivered.
+ *
+ * The raw upstream exchange is returned alongside the reply, and is attached to
+ * every error that is thrown, so the caller can log the whole call whether it
+ * succeeded or failed.
  */
 async function createAiCompletion(
   chatMessages: AiMessage[],
@@ -135,9 +241,8 @@ async function createAiCompletion(
     maxTokens?: number;
     system?: string;
   } = {},
-): Promise<AiCompletion> {
+): Promise<AiCompletion & { upstream: UpstreamCapture; upstreamRequest: UpstreamRequestPayload }> {
   const { model = DEFAULT_MODEL, maxTokens = DEFAULT_MAX_TOKENS, system } = options;
-  const client = createClient();
 
   // The system prompt goes first in `messages`, which is how the Chat
   // Completions API expects guidance to be delivered. It must NOT also be
@@ -149,12 +254,24 @@ async function createAiCompletion(
     ...chatMessages.filter((m) => m.role !== "system"),
   ];
 
+  const captured: UpstreamCapture = {};
+  const upstreamRequest: UpstreamRequestPayload = { model, messages, max_tokens: maxTokens };
+
   try {
+    // The client is built inside the `try` so that a missing API key — which
+    // `getApiKey` throws — is turned into an error that carries the capture
+    // and can be logged.
+    const client = createClient(getApiKey(), captured);
+
     const response = await client.chat.completions.create({
       model,
       messages,
       max_tokens: maxTokens,
     });
+
+    // The SDK's own view of the response, kept alongside the raw body so the
+    // two can be compared.
+    captured.parsed = response;
 
     const choice = response.choices[0];
 
@@ -168,6 +285,8 @@ async function createAiCompletion(
       throw new AiApiError(
         "The AI reply was cut off before it finished thinking. Try again, or ask a shorter question.",
         502,
+        captured,
+        upstreamRequest,
       );
     }
 
@@ -175,6 +294,8 @@ async function createAiCompletion(
       throw new AiApiError(
         `The model did not complete the request (finish_reason: ${choice?.finish_reason ?? "none"}).`,
         502,
+        captured,
+        upstreamRequest,
       );
     }
 
@@ -182,7 +303,7 @@ async function createAiCompletion(
 
     // A completed response with no text is not a usable answer either.
     if (!text) {
-      throw new AiApiError("The model returned an empty reply.", 502);
+      throw new AiApiError("The model returned an empty reply.", 502, captured, upstreamRequest);
     }
 
     return {
@@ -197,6 +318,8 @@ async function createAiCompletion(
       // It is not shown to the user by default, but it is returned so the
       // caller can show it on request.
       reasoning: readReasoning(choice.message),
+      upstream: captured,
+      upstreamRequest,
     };
   } catch (error) {
     if (error instanceof AiApiError) throw error;
@@ -210,7 +333,7 @@ async function createAiCompletion(
         ? String((error as { message?: string }).message)
         : "Unknown error";
 
-    throw new AiApiError(message, status);
+    throw new AiApiError(message, status, captured, upstreamRequest);
   }
 }
 
@@ -242,24 +365,96 @@ const MAX_HISTORY_TURNS = 20;
 /** How long a single history turn may be. */
 const MAX_HISTORY_LENGTH = 2000;
 
+/**
+ * Works out which kind of failure an error represents, for the log.
+ *
+ * `getApiKey` throws with status `0` when the key is missing. A provider that
+ * answers with a non-2xx status is an upstream rejection. A provider that
+ * answers with 2xx but a reply the route cannot use — a truncated answer, for
+ * instance — is an SDK-level failure, not a rejection. Everything else is an
+ * SDK failure too, and a connection failure is called out as a timeout so it
+ * is easy to tell apart from a rejected request.
+ */
+function classifyError(error: AiApiError): AiLogErrorKind {
+  if (error.status === 0) return "missing_api_key";
+  const upstreamStatus = error.upstream?.responseStatus;
+  if (upstreamStatus !== undefined && upstreamStatus >= 400) return "upstream_http";
+  if (error.name === "APIConnectionTimeoutError" || error.name === "APIConnectionError") {
+    return "timeout";
+  }
+  return "sdk_error";
+}
+
 export async function POST(request: Request) {
-  let body: RequestBody;
+  const startedAt = new Date();
+
+  // The body is read as text first so the *raw* request can be logged even
+  // when it is not valid JSON. `request.json()` would throw on malformed
+  // input and lose the evidence.
+  const rawRequestBody = await request.text().catch(() => "");
+
+  let body: RequestBody = {};
+  let parsedRequestBody: RequestBody | undefined;
+  let parseError: unknown;
 
   try {
-    body = (await request.json()) as RequestBody;
-  } catch {
-    await captureExchange({}, { error: "Invalid JSON body." }, 400);
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    const parsed: unknown = JSON.parse(rawRequestBody);
+    // `JSON.parse("null")` succeeds and returns null, so the parsed value has
+    // to be checked before it is used as an object.
+    if (typeof parsed !== "object" || parsed === null) {
+      throw new Error("The request body must be a JSON object.");
+    }
+    parsedRequestBody = parsed as RequestBody;
+    body = parsedRequestBody;
+  } catch (error) {
+    parseError = error;
   }
+
+  if (parseError) {
+    const error = "Invalid JSON body.";
+    await captureExchange({}, { error }, 400);
+    await logExchange({
+      rawRequestBody,
+      mode: "unknown",
+      httpStatus: 400,
+      responseBody: { error },
+      error: {
+        kind: "invalid_json",
+        message: `Invalid JSON body. ${
+          parseError instanceof Error ? parseError.message : ""
+        }`.trim(),
+        status: 400,
+      },
+      startedAt,
+      finishedAt: new Date(),
+    });
+    return NextResponse.json({ error }, { status: 400 });
+  }
+
+  // The mode is normalized before the validation below, so every log records
+  // the mode the route actually used rather than whatever the client sent.
+  const mode =
+    body.mode === "search" ? "search" : body.mode === "brainstorm" ? "brainstorm" : "chat";
 
   const question = body.question?.trim();
   if (!question) {
+    const error = "A question is required.";
     await captureExchange(
       { mode: body.mode, question, todos: body.todos },
-      { error: "A question is required." },
+      { error },
       400,
     );
-    return NextResponse.json({ error: "A question is required." }, { status: 400 });
+    await logExchange({
+      rawRequestBody,
+      parsedRequestBody,
+      mode,
+      httpStatus: 400,
+      responseBody: { error },
+      error: { kind: "missing_question", message: error, status: 400 },
+      startedAt,
+      finishedAt: new Date(),
+    });
+    return NextResponse.json({ error }, { status: 400 });
   }
   if (question.length > MAX_QUESTION_LENGTH) {
     const error = `The question is too long (max ${MAX_QUESTION_LENGTH} characters).`;
@@ -268,6 +463,16 @@ export async function POST(request: Request) {
       { error },
       413,
     );
+    await logExchange({
+      rawRequestBody,
+      parsedRequestBody,
+      mode,
+      httpStatus: 413,
+      responseBody: { error },
+      error: { kind: "question_too_long", message: error, status: 413 },
+      startedAt,
+      finishedAt: new Date(),
+    });
     return NextResponse.json({ error }, { status: 413 });
   }
 
@@ -277,8 +482,6 @@ export async function POST(request: Request) {
         .slice(0, MAX_TODOS)
         .map((t) => t.slice(0, MAX_TODO_LENGTH))
     : [];
-  const mode =
-    body.mode === "search" ? "search" : body.mode === "brainstorm" ? "brainstorm" : "chat";
 
   const list = todos.length ? todos.join(", ") : "the todo list is empty";
 
@@ -330,6 +533,13 @@ export async function POST(request: Request) {
     history: history.map((turn) => ({ role: turn.role, content: turn.content })),
   };
 
+  const maxTokens =
+    mode === "search"
+      ? SEARCH_MAX_TOKENS
+      : mode === "brainstorm"
+        ? BRAINSTORM_MAX_TOKENS
+        : DEFAULT_MAX_TOKENS;
+
   try {
     const result = await createAiCompletion(
       [
@@ -342,15 +552,7 @@ export async function POST(request: Request) {
               : `Current todos: ${list}\n\nQuestion: ${question}`,
         },
       ],
-      {
-        system,
-        maxTokens:
-          mode === "search"
-            ? SEARCH_MAX_TOKENS
-            : mode === "brainstorm"
-              ? BRAINSTORM_MAX_TOKENS
-              : DEFAULT_MAX_TOKENS,
-      },
+      { system, maxTokens },
     );
 
     const payload = {
@@ -365,6 +567,25 @@ export async function POST(request: Request) {
     // its own errors.
     await captureExchange(effective, payload, 200);
 
+    await logExchange({
+      rawRequestBody,
+      parsedRequestBody,
+      mode,
+      httpStatus: 200,
+      responseBody: payload,
+      upstreamRequest: result.upstreamRequest,
+      upstreamRawRequest: result.upstream.requestBody,
+      upstreamRawBody: result.upstream.responseBody,
+      upstreamParsed: result.upstream.parsed,
+      upstreamStatus: result.upstream.responseStatus,
+      upstreamRequestId: result.upstream.requestId,
+      model: result.model,
+      maxTokens,
+      startedAt,
+      finishedAt: new Date(),
+      upstreamDurationMs: result.upstream.durationMs,
+    });
+
     return NextResponse.json(payload);
   } catch (error) {
     if (error instanceof AiApiError) {
@@ -372,9 +593,51 @@ export async function POST(request: Request) {
       // so it is reported as an upstream failure rather than a 4xx.
       const status = error.status === 502 || error.status === 401 || error.status === 403 ? 502 : 500;
       await captureExchange(effective, { error: error.message }, status);
+      await logExchange({
+        rawRequestBody,
+        parsedRequestBody,
+        mode,
+        httpStatus: status,
+        responseBody: { error: error.message },
+        upstreamRequest: error.upstreamRequest,
+        upstreamRawRequest: error.upstream?.requestBody,
+        upstreamRawBody: error.upstream?.responseBody,
+        upstreamParsed: error.upstream?.parsed,
+        upstreamStatus: error.upstream?.responseStatus,
+        upstreamRequestId: error.upstream?.requestId,
+        model: error.upstreamRequest?.model,
+        maxTokens,
+        error: {
+          kind: classifyError(error),
+          message: error.message,
+          status,
+          name: error.name,
+          upstreamStatus: error.upstream?.responseStatus,
+          stack: error.stack,
+        },
+        startedAt,
+        finishedAt: new Date(),
+        upstreamDurationMs: error.upstream?.durationMs,
+      });
       return NextResponse.json({ error: error.message }, { status });
     }
     await captureExchange(effective, { error: "Unexpected error." }, 500);
+    await logExchange({
+      rawRequestBody,
+      parsedRequestBody,
+      mode,
+      httpStatus: 500,
+      responseBody: { error: "Unexpected error." },
+      error: {
+        kind: "unexpected",
+        message: error instanceof Error ? error.message : "Unexpected error.",
+        status: 500,
+        name: error instanceof Error ? error.name : undefined,
+        stack: error instanceof Error ? error.stack : undefined,
+      },
+      startedAt,
+      finishedAt: new Date(),
+    });
     return NextResponse.json({ error: "Unexpected error." }, { status: 500 });
   }
 }

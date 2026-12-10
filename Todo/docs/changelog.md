@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09
+
+- Added `app/api/ai/log.ts`, which writes the full AI exchange to a new `ai-logs/` folder: the raw inbound body, the exact payload sent upstream (system prompt included), the provider's raw response body, the timings and the error details. The API key is never written.
+- The raw upstream traffic is captured by intercepting `fetch` in the Route Handler. The OpenAI SDK gives no way to read the raw response body, and this is also the only way to keep the provider's own error body, which the SDK discards.
+- The request body is now read as text before it is parsed, so a malformed body is recorded instead of being thrown away.
+- Only the 50 most recent log folders are kept; the rest are pruned. `ai-logs/index.jsonl` keeps one compact line per call so the history can be grepped.
+- Added the missing `Brainstorm` component documentation to `docs/components.md`, and listed the feature on the docs home page.
+
 ## 2026-12-08
 
 - Switched the AI backend from the OpenAI Responses API (`gpt-6.2-sol`) to OpenRouter's Chat Completions API (`nvidia/nemotron-3.5-super-vl:free`). The key is now read from `OPENROUTER_API_KEY`.

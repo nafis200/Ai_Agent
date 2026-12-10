@@ -21,3 +21,6 @@ site/
 
 # Captured AI request/response dumps (local debugging aid)
 ai-captures/
+
+# Full AI exchange logs (local debugging aid)
+ai-logs/

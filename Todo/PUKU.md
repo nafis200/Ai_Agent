@@ -12,6 +12,8 @@ The one exception is the AI feature: `app/api/ai/route.ts` is a Route Handler th
 
 Each call is also dumped to `ai-captures/<timestamp>-<mode>/` (a git-ignored local folder) with `request.json`, `request.txt` and `response.json`, written by `app/api/ai/capture.ts`. The capture holds the *effective* request — the todos after filtering and truncation — and its writes are best-effort, so a failed write never breaks an AI reply.
 
+A second, fuller log lives in `ai-logs/<timestamp>-<mode>/` (also git-ignored), written by `app/api/ai/log.ts`. It records the *whole* exchange: the raw inbound body, the exact upstream request payload (system prompt included), the provider's raw response body, timings and errors. It never contains the API key — the request headers that carry it are deliberately not logged.
+
 ## Commands
 
 ```bash
@@ -32,6 +34,7 @@ app/
   globals.css           # ALL styles: theme CSS variables + component classes
   api/ai/route.ts       # POST /api/ai — the only server route: OpenRouter client + handler
   api/ai/capture.ts     # Writes each request/response pair to ai-captures/ (local, git-ignored)
+  api/ai/log.ts         # Writes the full AI exchange to ai-logs/ (local, git-ignored)
 components/
   TodoApp.tsx           # Todo list + theme toggle (client component)
   AiFeatures.tsx        # AI search bar + AI assistant panel (client component)
@@ -42,7 +45,7 @@ docs/                   # Project documentation (maintained by the document-proj
 .puku-cli/skills/       # Puku CLI project skills (document-project)
 ```
 
-Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`. Don't edit them.
+Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`, `ai-logs/`. Don't edit them.
 
 ## Architecture notes
 

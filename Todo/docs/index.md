@@ -11,9 +11,10 @@ A small single-page todo app built with Next.js (App Router) and React. Everythi
 - Dark / light theme toggle (starts in dark mode)
 - AI todo search: a search bar that asks the model to pick the relevant todos instead of doing a plain substring match
 - AI assistant: a floating panel that answers questions about the current todo list
+- Brainstorm: a full-screen chat overlay that answers any question, with the todo list as context and earlier turns kept so follow-up questions stay coherent
 - Floating feedback widget: pick a category, give a 0–5 star rating, write a message and an optional name. Submissions are only kept in memory and are not sent anywhere.
 
-The two AI features are the only part of the app that talks to the network. They call the OpenRouter API from a server-side Route Handler, so the API key never reaches the browser. See [AI integration](ai.md).
+The three AI features are the only part of the app that talks to the network. They call the OpenRouter API from a server-side Route Handler, so the API key never reaches the browser. See [AI integration](ai.md).
 
 ## Tech stack
 
@@ -35,7 +36,7 @@ Styling is plain global CSS (`app/globals.css`) with CSS variables. There is no 
 - [Getting started](getting-started.md): install, scripts, local dev
 - [Architecture](architecture.md): folder layout, data flow, state
 - [AI integration](ai.md): the OpenRouter API route, prompts and limits
-- [Components](components.md): `TodoApp`, `AiSearchBar`, `AiAssistant` and `FeedbackWidget`
+- [Components](components.md): `TodoApp`, `AiSearchBar`, `AiAssistant`, `Brainstorm` and `FeedbackWidget`
 - [Styling](styling.md): theme variables and CSS classes
 - [Issue triage](issue-triage.md): how Puku CLI classifies and labels issues
 - [Changelog](changelog.md)

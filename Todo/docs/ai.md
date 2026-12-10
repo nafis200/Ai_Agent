@@ -122,6 +122,56 @@ Failed requests are captured too, with the error message in `response.json` — 
 
 `ai-captures/` is git-ignored: the captures contain real request payloads and should not be committed.
 
+## Full exchange logs
+
+The captures above answer *what the model was given*. They do not show the raw request that arrived, the exact payload that went out, or what the provider actually replied. For that there is a second, fuller log under `ai-logs/`.
+
+```text
+ai-logs/
+  latest.txt                       # name of the most recent log folder
+  index.jsonl                      # one compact line per call, for grepping
+  20261209-150655-954-chat/
+    meta.json                      # timings, status, mode, outcome, model
+    request-raw.txt                # the browser's body exactly as it arrived
+    request.json                   # the parsed inbound body
+    upstream-request.json          # the exact payload sent to OpenRouter
+    upstream-request-raw.txt       # that payload, byte-identical to the wire
+    upstream-response.json         # the provider's raw JSON body, verbatim
+    upstream-response-parsed.json  # the OpenAI SDK's own view of that response
+    response.json                  # the body the route returned to the browser
+    error.json                     # present only when the call failed
+    summary.txt                    # the same thing in a readable form
+```
+
+The two folders are complementary:
+
+| | `ai-captures/` | `ai-logs/` |
+|---|---|---|
+| Inbound body | the effective request | the raw body, even when it fails to parse |
+| Outbound request | not recorded | the full payload, system prompt included |
+| Provider response | not recorded | the raw body, byte for byte |
+| Errors | the message only | the kind, the status and the stack |
+| Timings | not recorded | total and upstream duration |
+
+A few files are worth calling out:
+
+- **`request-raw.txt`** is the body exactly as it arrived. A malformed body is still written here, so the 400 path no longer throws the payload away.
+- **`upstream-request.json`** holds the system prompt and the full message list. This is the part the captures cannot show: they record the *result* of building the prompt, not the prompt itself.
+- **`upstream-response.json`** is the provider's body verbatim, not re-serialized. `upstream-response-parsed.json` is the SDK's view of the same thing, so the two can be compared — that is what catches a mismatch between what the provider sent and what the SDK made of it.
+- **`summary.txt`** is the whole exchange laid out to be read at a glance.
+
+`index.jsonl` holds one compact line per call, so the history can be searched without opening every folder:
+
+```bash
+grep '"mode":"brainstorm"' ai-logs/index.jsonl
+```
+
+Only the **50 most recent** call folders are kept; older ones are deleted on the next call. The index file is append-only and keeps every line, so the history survives the pruning.
+
+The logs are written by `app/api/ai/log.ts`, which is best-effort in the same way the captures are: a failed write is swallowed and can never break an AI reply. The API key is never written — the upstream payload is only ever `{ model, messages, max_tokens }`, and the request headers that carry the key are deliberately not logged. As a safety net, anything that looks like a key is replaced with `[redacted]` before it reaches the disk.
+
+`ai-logs/` is git-ignored, for the same reason as `ai-captures/`: the logs contain real request payloads.
+
 ## The client file: `components/AiFeatures.tsx`
 
 Both components are in one file and share two helpers, `readError` and `readText`, that unwrap the route's JSON response and fall back to a generic message when the body is not the expected shape.

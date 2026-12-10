@@ -8,6 +8,7 @@ Todo/
 │   ├── api/
 │   │   └── ai/
 │   │       ├── capture.ts  # Writes each request/response pair to ai-captures/
+│   │       ├── log.ts      # Writes the full AI exchange to ai-logs/
 │   │       └── route.ts    # POST /api/ai — the only server route (OpenRouter proxy)
 │   ├── globals.css        # All styles: theme variables + component classes
 │   ├── layout.tsx         # Root layout: <html data-theme="dark">, metadata, imports globals.css
@@ -20,6 +21,7 @@ Todo/
 ├── public/
 │   └── data.json          # Seed todos fetched on mount
 ├── ai-captures/           # Generated: captured AI request/response dumps (git-ignored)
+├── ai-logs/               # Generated: full AI exchange logs (git-ignored)
 ├── docs/                  # This documentation (MkDocs source)
 │   └── requirements.txt   # Python packages for the docs site (not used by the app)
 ├── next.config.ts         # Empty Next.js config
@@ -30,7 +32,7 @@ Todo/
 └── readme.md              # Short project intro with a link to the docs
 ```
 
-`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo` and `ai-captures/` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
+`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/` and `ai-logs/` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
 
 > Note: `components/data.json` is an empty leftover object and is not used by the app. The seed list is `public/data.json`.
 
@@ -75,6 +77,7 @@ AiSearchBar / AiAssistant / Brainstorm  "use client"
     └── fetch POST /api/ai  (question + todos + mode)
         └── app/api/ai/route.ts          (server component)
             ├── app/api/ai/capture.ts    (writes ai-captures/<timestamp>-<mode>/)
+            ├── app/api/ai/log.ts        (writes ai-logs/<timestamp>-<mode>/)
             └── OpenRouter API (nvidia/nemotron-3.5-super-vl:free)
 ```
 
@@ -83,6 +86,12 @@ The client components never import the Route Handler and never read the API key.
 ### Captures
 
 Each call is also written to `ai-captures/` on the server: a folder per exchange with `request.json`, `request.txt` and `response.json`. The captures hold the *effective* request — the todos after filtering and truncation, the mode after normalization — so they show what the model really received. The writes are best-effort and swallow their own errors, so a capture failure can never break an AI reply.
+
+### Logs
+
+A second folder, `ai-logs/`, holds the *whole* exchange: the raw inbound body, the exact payload sent upstream (system prompt included), the provider's raw response body, the timings and the error details. The raw upstream traffic is captured by intercepting `fetch` in the Route Handler — the OpenAI SDK gives no way to read the raw response body, and this is also the only way to keep the provider's own error body. The API key is never logged: the request headers that carry it are deliberately left out, and anything key-shaped is redacted as a safety net.
+
+Only the 50 most recent call folders are kept. The writes are best-effort, like the captures'.
 
 This is a local debugging aid, not persistence: the folder is git-ignored, it is never read back by the app, and deleting it loses nothing.
 

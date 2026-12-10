@@ -427,3 +427,14 @@ ai take all data huge token burn but if i give power which data you must be take
 # Token Optimization
 
 cahce controll ephimerol and TTL
+
+
+# Batch API
+
+claude batch api 50 %
+
+if user parallel req and res then batch api.
+
+all is store at req and res
+
+# also ensure proper ai request response logs into another folder. it will log everything

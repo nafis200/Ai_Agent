@@ -48,10 +48,13 @@ Classes are flat and kebab-case, grouped by component. State is shown with modif
 | Footer | `.footer`, `.clear-btn` |
 | AI search (`AiSearchBar`) | `.ai-search`, `.ai-search-form`, `.ai-search-icon`, `.ai-search-input`, `.ai-search-clear`, `.ai-search-btn` |
 | AI assistant (`AiAssistant`) | `.ai`, `.ai-header`, `.ai-title`, `.ai-close`, `.ai-form`, `.ai-reply`, `.ai-context`, `.ai-launcher` |
+| Brainstorm (`Brainstorm`) | `.brainstorm-launcher`, `.brainstorm-overlay`, `.brainstorm-header`, `.brainstorm-title`, `.brainstorm-actions`, `.brainstorm-clear`, `.brainstorm-close`, `.brainstorm-transcript`, `.brainstorm-empty`, `.brainstorm-turn`, `.brainstorm-turn.user`, `.brainstorm-turn.assistant`, `.brainstorm-bubble`, `.brainstorm-reasoning`, `.brainstorm-thinking`, `.brainstorm-form`, `.brainstorm-input`, `.brainstorm-send` |
 | Feedback (`FeedbackWidget`) | `.feedback`, `.feedback-header`, `.feedback-title`, `.feedback-close`, `.feedback-launcher`, `.feedback-form`, `.chips`, `.chip`, `.chip.active`, `.stars`, `.star`, `.star.filled`, `.feedback-input`, `.feedback-textarea`, `.feedback-send`, `.feedback-thanks` |
 | Shared | `.status`, `.status.error` (used by both AI components for their status and error messages) |
 
 The AI components reuse `.feedback-input` and `.feedback-send` from the feedback widget, so their form fields match the rest of the UI.
+
+The Brainstorm overlay is the only full-screen surface in the app: `.brainstorm-overlay` is `position: fixed; inset: 0` with `z-index: 30`, and it fills the viewport with the theme background and gradient. The transcript is the scrolling middle section (`.brainstorm-transcript`), the header and the input form are fixed above and below it.
 
 ## Animations
 
@@ -88,3 +91,5 @@ There are no layout breakpoints (the only media query is `prefers-reduced-motion
 - `min-width: 0` and `overflow-wrap: anywhere` so long todo text wraps
 
 Three panels are `position: fixed` (`z-index: 10`): the feedback panel and the AI panel. The feedback launcher sits at the bottom right, and the AI launcher is next to it at `right: 78px`, so the two round buttons sit side by side. The AI panel opens above the launchers at `bottom: 80px`. On narrow screens they can cover the bottom of the todo list.
+
+A third launcher, the Brainstorm one, sits at `right: 140px` — the third slot in that row of round buttons. Its overlay is `z-index: 30`, so it covers the launchers and the panels when it is open.

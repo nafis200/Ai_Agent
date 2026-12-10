@@ -105,6 +105,49 @@ A floating panel that answers questions about the current todo list. Rendered by
 - The reply is passed through `stripMarkdown`, which removes `**` and `__` emphasis so the answer renders as plain text.
 - A short line reports how many todos are in the list as context.
 
+## `Brainstorm`
+
+`components/Brainstorm.tsx`
+
+A full-screen chat overlay that answers *any* question, using the todo list as context. Unlike `AiAssistant`, which only answers questions about the todos, Brainstorm grounds the answer in the list when the question is about it and answers normally when it is not. Rendered by `TodoApp`.
+
+### Props
+
+| Prop | Type | Required | Purpose |
+|------|------|----------|---------|
+| `todos` | `string[]` | yes | Every todo currently in state, as plain text |
+
+### Types
+
+| Type | Shape | Purpose |
+|------|-------|---------|
+| `Turn` | `{ role: "user" \| "assistant"; content: string; reasoning?: string }` | One message in the transcript |
+| `BrainstormProps` | `{ todos: string[] }` | The component's props |
+| `AiReply` | `{ text?: string; reasoning?: string }` | The shape of a successful reply from the route |
+
+### State
+
+| State | Type | Initial | Purpose |
+|-------|------|---------|---------|
+| `open` | `boolean` | `false` | Whether the overlay is open |
+| `question` | `string` | `""` | Value of the question input |
+| `turns` | `Turn[]` | `[]` | The conversation transcript |
+| `loading` | `boolean` | `false` | Whether a request is in flight |
+| `error` | `string \| null` | `null` | Error message shown in the overlay |
+| `mounted` | `boolean` | `false` | Whether the client has mounted, so the portal is safe to render |
+
+### Behaviour
+
+- **Closed:** renders only a 💡 launcher button (`.brainstorm-launcher`).
+- **Open:** renders a `role="dialog"` overlay with `aria-modal="true"`, through a portal onto `document.body`.
+- The portal is required: the app container has a `transform` animation, and a transformed ancestor becomes the containing block for `position: fixed`, which would size the overlay to the whole page instead of the viewport. `mounted` guards against the portal being rendered during server rendering.
+- On submit it POSTs to `/api/ai` with `mode: "brainstorm"`, the current todos and the earlier turns as `history`, so follow-up questions keep their context.
+- The user's question is added to the transcript immediately, so it shows while the model is thinking. If the request fails, it is removed again so the question can be retyped.
+- The transcript scrolls to the newest message whenever a turn arrives or the loading state changes.
+- `Escape` closes the overlay.
+- Replies are passed through `stripMarkdown`, and the model's `reasoning` is shown in a collapsed `<details>` block titled "Show the AI's thinking".
+- **Clear** empties the transcript and clears the error. It only appears once there is something to clear.
+
 ## `FeedbackWidget`
 
 `components/FeedbackWidget.tsx`
