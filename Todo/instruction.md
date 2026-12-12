@@ -500,3 +500,24 @@ function is available as a tool in my chatbot
 - Suppose Our website 1M json data 
 
 i need only payment related data why sent 1M data to much cost i must use tool calling which search my database only payment then sent it Ai.
+
+
+# also store search input and output into chat-logs   
+
+
+# Problem arise at brainstrom tools Calling for weak model
+ 
+While tell toolcalling give me last todo he search all todo beacuse function are not give.
+
+
+# Which File is better json and yaml
+
+must be yaml file
+
+
+# this is must be used at tools
+
+
+# 4.7 Tool Search
+
+first index, last index etc etc

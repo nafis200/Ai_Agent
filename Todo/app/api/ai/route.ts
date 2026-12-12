@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
+import { matchSearchPicks, readSearchMatches } from "@/components/aiReply";
 import { captureExchange } from "./capture";
 import { logExchange, type AiLogErrorKind } from "./log";
+import { logSearchExchange, toToolSearches } from "./chat-log";
 import {
   parseToolArguments,
   runSearchTodos,
@@ -854,6 +856,19 @@ export async function POST(request: Request) {
       startedAt,
       finishedAt: new Date(),
     });
+    await logSearchExchange({
+      mode: "unknown",
+      httpStatus: 400,
+      error: {
+        kind: "invalid_json",
+        message: `Invalid JSON body. ${
+          parseError instanceof Error ? parseError.message : ""
+        }`.trim(),
+        status: 400,
+      },
+      startedAt,
+      finishedAt: new Date(),
+    });
     return NextResponse.json({ error }, { status: 400 });
   }
 
@@ -880,6 +895,14 @@ export async function POST(request: Request) {
       startedAt,
       finishedAt: new Date(),
     });
+    await logSearchExchange({
+      mode,
+      question,
+      httpStatus: 400,
+      error: { kind: "missing_question", message: error, status: 400 },
+      startedAt,
+      finishedAt: new Date(),
+    });
     return NextResponse.json({ error }, { status: 400 });
   }
   if (question.length > MAX_QUESTION_LENGTH) {
@@ -895,6 +918,14 @@ export async function POST(request: Request) {
       mode,
       httpStatus: 413,
       responseBody: { error },
+      error: { kind: "question_too_long", message: error, status: 413 },
+      startedAt,
+      finishedAt: new Date(),
+    });
+    await logSearchExchange({
+      mode,
+      question,
+      httpStatus: 413,
       error: { kind: "question_too_long", message: error, status: 413 },
       startedAt,
       finishedAt: new Date(),
@@ -1110,6 +1141,29 @@ export async function POST(request: Request) {
       upstreamDurationMs: result.upstream.durationMs,
     });
 
+    // The search log records what was searched for and what came back. The
+    // search mode replies with one todo per line, and the browser narrows
+    // the list down to the todos those lines actually match. The same filter
+    // is applied here, so the log holds exactly the list the user saw.
+    await logSearchExchange({
+      mode,
+      question,
+      todos,
+      httpStatus: 200,
+      reply: result.text,
+      ...(mode === "search"
+        ? { matches: matchSearchPicks(readSearchMatches(result.text), todos) }
+        : {}),
+      ...(result.toolCalls.length > 0
+        ? { toolSearches: toToolSearches(result.toolCalls) }
+        : {}),
+      model: result.model,
+      maxTokens,
+      startedAt,
+      finishedAt: new Date(),
+      upstreamDurationMs: result.upstream.durationMs,
+    });
+
     return NextResponse.json(payload);
   } catch (error) {
     if (error instanceof AiApiError) {
@@ -1143,6 +1197,23 @@ export async function POST(request: Request) {
         finishedAt: new Date(),
         upstreamDurationMs: error.upstream?.durationMs,
       });
+      await logSearchExchange({
+        mode,
+        question,
+        todos,
+        httpStatus: status,
+        error: {
+          kind: classifyError(error),
+          message: error.message,
+          status,
+          name: error.name,
+        },
+        model: error.upstreamRequest?.model,
+        maxTokens,
+        startedAt,
+        finishedAt: new Date(),
+        upstreamDurationMs: error.upstream?.durationMs,
+      });
       return NextResponse.json({ error: error.message }, { status });
     }
     await captureExchange(effective, { error: "Unexpected error." }, 500);
@@ -1158,6 +1229,20 @@ export async function POST(request: Request) {
         status: 500,
         name: error instanceof Error ? error.name : undefined,
         stack: error instanceof Error ? error.stack : undefined,
+      },
+      startedAt,
+      finishedAt: new Date(),
+    });
+    await logSearchExchange({
+      mode,
+      question,
+      todos,
+      httpStatus: 500,
+      error: {
+        kind: "unexpected",
+        message: error instanceof Error ? error.message : "Unexpected error.",
+        status: 500,
+        name: error instanceof Error ? error.name : undefined,
       },
       startedAt,
       finishedAt: new Date(),

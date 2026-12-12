@@ -6,7 +6,7 @@ The app has three AI features, all powered by OpenRouter:
 - **AI assistant** (`AiAssistant`) — answers questions about the current todo list.
 - **Brainstorm** (`Brainstorm`) — answers *any* question, using the todo list as context and keeping the earlier turns so follow-up questions stay coherent.
 
-`AiSearchBar` and `AiAssistant` live in one file, `components/AiFeatures.tsx`; `Brainstorm` has its own file, `components/Brainstorm.tsx`, because it is a full-screen chat overlay with a transcript. All three talk to the same Route Handler, `app/api/ai/route.ts`, which is the only place in the app that makes a network request.
+`AiSearchBar` and `AiAssistant` live in one file, `components/AiFeatures.tsx`; `Brainstorm` has its own file, `components/Brainstorm.tsx`, because it is a full-screen chat overlay with a transcript. The helpers that turn a model reply into what the user sees live in `components/aiReply.ts`, which the Route Handler imports too. All three talk to the same Route Handler, `app/api/ai/route.ts`, which is the only place in the app that makes a network request.
 
 ## The tool: `search_todos`
 
@@ -305,11 +305,97 @@ The logs are written by `app/api/ai/log.ts`, which is best-effort in the same wa
 
 `ai-logs/` is git-ignored, for the same reason as `ai-captures/`: the logs contain real request payloads.
 
+## Search input/output logs
+
+The two folders above answer *what the model was given* and *what went over the wire*. Neither of them answers the question you usually want to ask when a search goes wrong: **what was actually searched for, and what came back?** For that there is a third folder, `chat-logs/`.
+
+```text
+chat-logs/
+  latest.txt                       # name of the most recent log folder
+  index.jsonl                      # one compact line per call, for grepping
+  20261212-110445-447-search/
+    meta.json                      # timings, status, mode, outcome, model
+    search-input.json              # the query and the todo list searched
+    search-output.json             # the matched todos (search mode only)
+    reply.txt                      # the reply the route returned
+    summary.txt                    # the same thing in a readable form
+  20261212-110456-897-brainstorm/
+    meta.json
+    search-input.json
+    tool-searches.json             # one entry per search_todos call
+    reply.txt
+    summary.txt
+```
+
+### The search bar
+
+In the `search` mode the model replies with the matching todos, one per line. `search-output.json` holds those todos as a plain list:
+
+```json
+["Buy milk"]
+```
+
+The list is produced in two steps, using the *same* helpers the browser uses:
+
+1. `readSearchMatches` strips the Markdown emphasis, reads a reply of `NO_MATCH` as no matches, and otherwise splits the reply into lines with a leading dash or bullet removed.
+2. `matchSearchPicks` intersects those picks with the todo list, on the normalized form of both sides (`normalizeTodoText`).
+
+The second step is the same filter `TodoApp` applies to the visible list, so a pick that matches nothing — a todo the model invented, or a reworded one — narrows nothing, exactly as it does in the app. The log therefore holds exactly the list the user saw, not the model's raw picks.
+
+The picks the model made but that matched nothing are still visible in `reply.txt`, which holds the reply as it came back.
+
+### The tool searches
+
+In the `chat` and `brainstorm` modes the model looks things up with the `search_todos` tool. `tool-searches.json` holds one entry per call, with the raw JSON the model and the tool exchanged alongside the parsed view:
+
+```json
+[
+  {
+    "name": "search_todos",
+    "arguments": "{\"query\":\"\"}",
+    "result": "{\"results\":[...],\"total\":3,\"page\":1,...}",
+    "matches": [{ "id": "1", "text": "Buy milk", "done": false }],
+    "total": 3
+  }
+]
+```
+
+Each entry can also carry `filter` (the done filter that was applied) and `effectiveQuery` (the query the search actually ran, after any earlier query was merged in).
+
+This is the part that makes a wrong answer diagnosable. The question and the answer are in `summary.txt`, and the searches in between are next to them — so a model that searched for the wrong thing, or searched for nothing at all, is visible at a glance.
+
+### Retention and safety
+
+Only the **50 most recent** call folders are kept; older ones are deleted on the next call. The index file is append-only and keeps every line, so the history survives the pruning.
+
+The writes are best-effort, like the captures and the full logs: a failed write is swallowed and can never break an AI reply. The API key is never written, and anything key-shaped is redacted as a safety net. `chat-logs/` is git-ignored for the same reason as the other two folders.
+
+The logs are written by `app/api/ai/chat-log.ts`.
+
 ## The client file: `components/AiFeatures.tsx`
 
 Both components are in one file and share two helpers, `readError` and `readText`, that unwrap the route's JSON response and fall back to a generic message when the body is not the expected shape.
 
-`stripMarkdown` removes the `**`/`__` emphasis the model sometimes adds. `AiSearchBar` applies it before checking for the `NO_MATCH` sentinel and before splitting the reply into lines, so a reply like `**NO_MATCH**` is still read as the sentinel and `**Buy milk**` still matches the todo text.
+## The shared helpers: `components/aiReply.ts`
+
+Four helpers turn a model reply into what the user sees, and they live in their own module so the browser and the server can both use them:
+
+```ts
+export function stripMarkdown(text: string): string;
+export function readSearchMatches(text: string): string[];
+export function normalizeTodoText(text: string): string;
+export function matchSearchPicks(picks: string[], todos: string[]): string[];
+```
+
+`stripMarkdown` removes the `**`/`__` emphasis the model sometimes adds.
+
+`readSearchMatches` applies it, then reads the `NO_MATCH` sentinel as no matches and otherwise splits the reply into lines, stripping a leading dash or bullet from each and dropping empty lines.
+
+`normalizeTodoText` collapses whitespace, drops trailing punctuation and lowercases a todo text. `matchSearchPicks` intersects the model's picks with the todo list on that normalized form — the same filter `TodoApp` applies to the visible list.
+
+`AiSearchBar` uses `readSearchMatches` to narrow the visible list, and the Route Handler uses `readSearchMatches` plus `matchSearchPicks` to write `search-output.json` — so a reply like `**NO_MATCH**` is still read as the sentinel, `**Buy milk**` still matches the todo text exactly, and the log holds exactly the list the user saw.
+
+The module is plain TypeScript with no React and no server-only imports, which is what lets the Route Handler import it.
 
 ## The client file: `components/Brainstorm.tsx`
 
@@ -319,7 +405,7 @@ A turn that used the tool keeps its `toolCalls`, and they are sent back with the
 
 ## How the results are used
 
-`AiSearchBar` splits the reply into lines, strips a leading dash or bullet from each, and passes the remaining lines to `TodoApp` via `onResults`. `TodoApp` keeps the result in the `aiMatches` state and filters the visible list by exact match — so a line that does not match a todo exactly simply narrows nothing further. The AI never adds, edits or deletes a todo; it only decides what to show.
+`AiSearchBar` passes the reply through `readSearchMatches`, which splits it into lines and strips a leading dash or bullet from each, and hands the remaining lines to `TodoApp` via `onResults`. `TodoApp` keeps the result in the `aiMatches` state and filters the visible list by exact match — so a line that does not match a todo exactly simply narrows nothing further. The AI never adds, edits or deletes a todo; it only decides what to show.
 
 The comparison runs on a normalized form of both sides (`normalizeTodoText`): whitespace is collapsed, trailing punctuation is dropped and the text is lowercased. The model is asked to echo the todo text, but it may add a trailing period; normalizing keeps the match exact — a reworded todo still does not match — while tolerating that punctuation drift.
 

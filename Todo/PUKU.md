@@ -14,6 +14,8 @@ Each call is also dumped to `ai-captures/<timestamp>-<mode>/` (a git-ignored loc
 
 A second, fuller log lives in `ai-logs/<timestamp>-<mode>/` (also git-ignored), written by `app/api/ai/log.ts`. It records the *whole* exchange: the raw inbound body, the exact upstream request payload (system prompt included), the provider's raw response body, timings and errors. It never contains the API key — the request headers that carry it are deliberately not logged.
 
+A third log lives in `chat-logs/<timestamp>-<mode>/` (also git-ignored), written by `app/api/ai/chat-log.ts`. It records the *search* side of each exchange: the query, the todo list that was searched, the matched todos the search bar showed, and the `search_todos` tool calls the model made in the chat modes. The search reply is parsed and filtered on the server with `readSearchMatches` and `matchSearchPicks` from `components/aiReply.ts` — the same helpers the browser uses — so the log records exactly the list the user saw.
+
 ## Commands
 
 ```bash
@@ -35,17 +37,19 @@ app/
   api/ai/route.ts       # POST /api/ai — the only server route: OpenRouter client + handler
   api/ai/capture.ts     # Writes each request/response pair to ai-captures/ (local, git-ignored)
   api/ai/log.ts         # Writes the full AI exchange to ai-logs/ (local, git-ignored)
+  api/ai/chat-log.ts    # Writes the search input/output to chat-logs/ (local, git-ignored)
 components/
   TodoApp.tsx           # Todo list + theme toggle (client component)
   AiFeatures.tsx        # AI search bar + AI assistant panel (client component)
   Brainstorm.tsx        # Full-screen AI chat overlay (client component)
   FeedbackWidget.tsx    # Floating feedback launcher/form (client component)
+  aiReply.ts            # Shared reply helpers (stripMarkdown, readSearchMatches) — used by the client and the route
 docs/                   # Project documentation (maintained by the document-project skill)
 .claude/skills/         # Claude Code project skills (document-project)
 .puku-cli/skills/       # Puku CLI project skills (document-project)
 ```
 
-Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`, `ai-logs/`. Don't edit them.
+Generated and git-ignored: `.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`, `ai-logs/`, `chat-logs/`. Don't edit them.
 
 ## Architecture notes
 
@@ -83,6 +87,7 @@ This project is a **frontend-only app with no database and no persistence** and 
 - Don't add Tailwind, CSS modules or CSS-in-JS.
 - Don't edit generated files (`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`).
 - Don't treat `instruction.md` or `image.png` as project files.
+- Don't update the documentation (`docs/`, `readme.md`, `CHANGELOG.md`) while writing code or making other changes — only update docs when the user explicitly asks (e.g. runs `/document-project`).
 
 If persistence is ever requested, the only allowed option is browser-local storage (`localStorage`/IndexedDB), and only after the user explicitly asks for it.
 

@@ -24,3 +24,6 @@ ai-captures/
 
 # Full AI exchange logs (local debugging aid)
 ai-logs/
+
+# AI search input/output logs (local debugging aid)
+chat-logs/

@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
 
+import { FormEvent, useState } from "react";
+import { readSearchMatches, stripMarkdown } from "@/components/aiReply";
 /**
  * The app's two AI features, in one file.
  *
@@ -10,29 +11,10 @@ import { FormEvent, useState } from "react";
  * from `OPENROUTER_API_KEY` on the server and never reaches the browser.
  */
 
-/**
- * Removes the Markdown emphasis the model adds around names, so the reply
- * renders as plain text instead of showing raw `**` characters.
- */
-function stripMarkdown(text: string): string {
-  return text.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/__([^_]+)__/g, "$1");
-}
-
-/**
- * Normalizes a todo text for the exact comparison against the model's reply.
- *
- * The model is asked to echo the todo text, but it may add a trailing period
- * or collapse the spacing. Collapsing whitespace and dropping trailing
- * punctuation keeps the comparison exact — a reworded todo still does not
- * match — while tolerating that punctuation drift.
- */
-export function normalizeTodoText(text: string): string {
-  return text
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/[.!?;:,\s]+$/, "")
-    .toLowerCase();
-}
+// `normalizeTodoText` lives in `aiReply.ts`, where the server can reach it as
+// well. It is re-exported here because `TodoApp` has always imported it from
+// this file.
+export { normalizeTodoText } from "@/components/aiReply";
 
 /**
  * Reads the error message out of a failed response.
@@ -214,22 +196,9 @@ export function AiSearchBar({ todos, onResults, onClear }: AiSearchBarProps) {
         return;
       }
 
-      // The Markdown emphasis is stripped before anything else, so that a
-      // reply like `**NO_MATCH**` still reads as the sentinel and a reply like
-      // `**Buy milk**` still matches the todo text exactly.
-      const text = stripMarkdown(await readText(response));
-
-      if (text.trim().toUpperCase() === "NO_MATCH") {
-        onResults([]);
-        return;
-      }
-
-      // The model replies with one todo per line, optionally prefixed with a
-      // dash or bullet. Strip the marker and ignore empty lines.
-      const matches = text
-        .split("\n")
-        .map((line) => line.replace(/^[\s\-*•–—]+/, "").trim())
-        .filter((line) => line.length > 0);
+      // The reply is split the same way the server splits it for the search
+      // log, so the log records exactly the list the user sees.
+      const matches = readSearchMatches(await readText(response));
 
       onResults(matches);
     } catch {

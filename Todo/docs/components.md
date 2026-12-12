@@ -1,6 +1,8 @@
 # Components
 
-All three component files live in `components/` and are client components (`"use client"`). `TodoApp` and `FeedbackWidget` are rendered by `app/page.tsx`; `AiSearchBar` and `AiAssistant` are both defined in `AiFeatures.tsx` and rendered inside `TodoApp`.
+The component files live in `components/`. `TodoApp`, `AiFeatures`, `Brainstorm` and `FeedbackWidget` are client components (`"use client"`). `TodoApp` and `FeedbackWidget` are rendered by `app/page.tsx`; `AiSearchBar` and `AiAssistant` are both defined in `AiFeatures.tsx` and rendered inside `TodoApp`.
+
+`aiReply.ts` is the odd one out: it holds no component, only helpers shared by the client components and the server Route Handler.
 
 ## `TodoApp`
 
@@ -74,8 +76,7 @@ A search bar that ranks the todo list with the AI instead of doing a plain subst
 ### Behaviour
 
 - On submit it POSTs to `/api/ai` with `mode: "search"` and the current todos.
-- The Markdown emphasis is stripped from the reply first, then it is split into lines. A leading dash or bullet is stripped from each line and empty lines are dropped.
-- A reply of exactly `NO_MATCH` calls `onResults([])`.
+- The reply is passed through `readSearchMatches` (from `components/aiReply.ts`), which strips the Markdown emphasis, reads a reply of exactly `NO_MATCH` as no matches, and otherwise splits the reply into lines with a leading dash or bullet removed and empty lines dropped.
 - The `×` button resets the query and calls `onClear`, which restores the full list.
 
 ## `AiAssistant`
@@ -105,7 +106,7 @@ A floating panel that answers questions about the current todo list. Rendered by
 - **Closed:** renders only a round ✨ launcher button (`.ai-launcher`).
 - **Open:** renders `<aside className="ai">` with a header and a form.
 - On submit it POSTs to `/api/ai` with `mode: "chat"` and the current todos.
-- The reply is passed through `stripMarkdown`, which removes `**` and `__` emphasis so the answer renders as plain text.
+- The reply is passed through `stripMarkdown` (from `components/aiReply.ts`), which removes `**` and `__` emphasis so the answer renders as plain text.
 - A short line reports how many todos are in the list as context.
 
 ## `Brainstorm`
@@ -152,9 +153,39 @@ A full-screen chat overlay that answers *any* question, using the todo list as c
 - The user's question is added to the transcript immediately, so it shows while the model is thinking. If the request fails, it is removed again so the question can be retyped.
 - The transcript scrolls to the newest message whenever a turn arrives or the loading state changes.
 - `Escape` closes the overlay.
-- Replies are passed through `stripMarkdown`, and the model's `reasoning` is shown in a collapsed `<details>` block titled "Show the AI's thinking".
+- Replies are passed through `stripMarkdown` (from `components/aiReply.ts`), and the model's `reasoning` is shown in a collapsed `<details>` block titled "Show the AI's thinking".
 - **Tool badges:** each tool call is rendered above the answer as a small pill — `🔎 Searched todos for "meeting OR standup"`. The query is read out of the call's JSON arguments; a call with no readable query shows a generic `Searched todos`.
 - **Clear** empties the transcript and clears the error. It only appears once there is something to clear.
+
+## `aiReply` helpers
+
+`components/aiReply.ts`
+
+Not a component — a small module with the helpers that turn a model reply into what the user sees.
+
+### Exports
+
+| Export | Signature | Purpose |
+|--------|-----------|---------|
+| `stripMarkdown` | `(text: string) => string` | Removes the `**`/`__` emphasis the model sometimes adds |
+| `readSearchMatches` | `(text: string) => string[]` | Splits a search reply into the todo texts the model picked |
+| `normalizeTodoText` | `(text: string) => string` | Collapses whitespace, drops trailing punctuation and lowercases a todo text |
+| `matchSearchPicks` | `(picks: string[], todos: string[]) => string[]` | Intersects the model's picks with the todo list |
+| `NO_MATCH` | `"NO_MATCH"` | The sentinel the search mode uses when nothing matched |
+
+### Behaviour
+
+`readSearchMatches` applies `stripMarkdown` first, so a reply like `**NO_MATCH**` is still read as the sentinel and `**Buy milk**` still matches the todo text exactly. A reply of `NO_MATCH` yields an empty list; otherwise the reply is split into lines, a leading dash or bullet is stripped from each, and empty lines are dropped.
+
+`matchSearchPicks` intersects the picks with the todo list on the normalized form of both sides. A pick that matches nothing — an invented todo, or a reworded one — narrows nothing.
+
+### Who uses it
+
+`AiSearchBar` and `AiAssistant` import it from `"use client"` components; `app/api/ai/route.ts` imports it on the server to write the search log. That is why the module has no React import and no server-only import — both sides have to be able to load it.
+
+`normalizeTodoText` is re-exported from `AiFeatures.tsx`, because `TodoApp` has always imported it from there.
+
+Because both sides use the same functions, the matches recorded in `chat-logs/` are exactly the list the browser narrowed the visible todos to.
 
 ## `FeedbackWidget`
 

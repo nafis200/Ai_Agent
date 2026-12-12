@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12
+
+- Added `app/api/ai/chat-log.ts`, which writes the *search* side of every AI exchange to a new `chat-logs/` folder: the query, the todo list that was searched, and what came back. The API key is never written.
+- The search bar's matches are recorded in `search-output.json`, and the `search_todos` tool calls the model made in the chat modes are recorded in `tool-searches.json` — the query it sent, the filters it used and the todos that matched. Seeing the searches next to the question makes a wrong answer obvious.
+- The route applies the same filter the browser applies to the visible list, so the log records exactly the todos the user saw — a pick that matches nothing narrows nothing, as it does in the app. The model's raw picks are still in `reply.txt`.
+- Moved `stripMarkdown`, `readSearchMatches` and `normalizeTodoText` out of `components/AiFeatures.tsx` and `components/Brainstorm.tsx` into a new shared module, `components/aiReply.ts`, and added `matchSearchPicks` there. The Route Handler imports it too, which is why the module has no React or server-only import.
+- `chat-logs/` is git-ignored, like `ai-captures/` and `ai-logs/`. Only the 50 most recent call folders are kept; `chat-logs/index.jsonl` keeps one compact line per call so the history can be grepped.
+
 ## 2026-12-10
 
 - Added `app/api/ai/tools.ts`, which holds `search_todos` — the one tool the model can call. It searches the todo list the browser sends with the request, because the app keeps its list in React memory and there is no database to query.

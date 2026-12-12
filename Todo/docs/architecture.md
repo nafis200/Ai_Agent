@@ -8,6 +8,7 @@ Todo/
 │   ├── api/
 │   │   └── ai/
 │   │       ├── capture.ts  # Writes each request/response pair to ai-captures/
+│   │       ├── chat-log.ts # Writes the search input/output to chat-logs/
 │   │       ├── log.ts      # Writes the full AI exchange to ai-logs/
 │   │       ├── route.ts    # POST /api/ai — the only server route (OpenRouter proxy)
 │   │       └── tools.ts    # The search_todos tool: rich text query + pagination
@@ -15,6 +16,7 @@ Todo/
 │   ├── layout.tsx         # Root layout: <html data-theme="dark">, metadata, imports globals.css
 │   └── page.tsx           # Home route "/": renders TodoApp + FeedbackWidget
 ├── components/
+│   ├── aiReply.ts         # Shared reply helpers: stripMarkdown, readSearchMatches
 │   ├── AiFeatures.tsx     # AI search bar + AI assistant panel (client component)
 │   ├── Brainstorm.tsx     # Full-screen AI chat overlay (client component)
 │   ├── FeedbackWidget.tsx # Floating feedback launcher and form (client component)
@@ -23,6 +25,7 @@ Todo/
 │   └── data.json          # Seed todos fetched on mount
 ├── ai-captures/           # Generated: captured AI request/response dumps (git-ignored)
 ├── ai-logs/               # Generated: full AI exchange logs (git-ignored)
+├── chat-logs/             # Generated: AI search input/output logs (git-ignored)
 ├── docs/                  # This documentation (MkDocs source)
 │   └── requirements.txt   # Python packages for the docs site (not used by the app)
 ├── next.config.ts         # Empty Next.js config
@@ -33,7 +36,7 @@ Todo/
 └── readme.md              # Short project intro with a link to the docs
 ```
 
-`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/` and `ai-logs/` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
+`.next/`, `node_modules/`, `next-env.d.ts`, `*.tsbuildinfo`, `ai-captures/`, `ai-logs/` and `chat-logs/` are generated and git-ignored. `.env` files are git-ignored too and hold local-only settings such as API keys — they are never committed. There is also an `image.png` in the root that the code doesn't reference.
 
 > Note: `components/data.json` is an empty leftover object and is not used by the app. The seed list is `public/data.json`.
 
@@ -82,10 +85,17 @@ AiSearchBar / AiAssistant / Brainstorm  "use client"
             ├── app/api/ai/tools.ts      (the search_todos tool, run when the model calls it)
             ├── app/api/ai/capture.ts    (writes ai-captures/<timestamp>-<mode>/)
             ├── app/api/ai/log.ts        (writes ai-logs/<timestamp>-<mode>/)
+            ├── app/api/ai/chat-log.ts   (writes chat-logs/<timestamp>-<mode>/)
             └── OpenRouter API (nvidia/nemotron-3.5-super-vl:free)
 ```
 
 The client components never import the Route Handler and never read the API key. The Route Handler is the only thing that touches the network, and it reads `OPENROUTER_API_KEY` on the server. See [AI integration](ai.md).
+
+### Shared reply helpers
+
+`components/aiReply.ts` holds the helpers that turn a model reply into what the user sees: `stripMarkdown` (removes `**`/`__` emphasis), `readSearchMatches` (splits a search reply into the todo texts the model picked, treating `NO_MATCH` as no matches), `normalizeTodoText` (the normalized form both sides compare on) and `matchSearchPicks` (intersects the picks with the todo list).
+
+The module is plain TypeScript with no React and no server-only imports, so it is imported both by the client components and by the Route Handler. That is deliberate: the route parses and filters the search reply with the same functions the browser does, so the search log always records exactly the list the user saw.
 
 ### The search tool
 
@@ -104,6 +114,19 @@ A second folder, `ai-logs/`, holds the *whole* exchange: the raw inbound body, t
 Only the 50 most recent call folders are kept. The writes are best-effort, like the captures'.
 
 This is a local debugging aid, not persistence: the folder is git-ignored, it is never read back by the app, and deleting it loses nothing.
+
+### Search logs
+
+A third folder, `chat-logs/`, records the *search* side of each exchange: what was searched for and what came back. It is the third sibling of `ai-captures/` (the effective request and the reply body) and `ai-logs/` (the whole exchange, including the raw upstream traffic).
+
+Two kinds of record end up there:
+
+- The **search bar** (`mode: "search"`): the user's query, the list that was searched, and the matching todos the model replied with — the same list the browser narrowed the visible todos to.
+- The **`search_todos` tool calls** the model made in the chat modes: the query it sent, the filters it used and the todos that matched.
+
+The tool calls are the interesting half: they show what the model *actually* looked up, which is not always what the user asked for. Seeing them next to the question makes a wrong answer obvious.
+
+Each call writes a folder with `meta.json`, `search-input.json`, `search-output.json` (search mode), `tool-searches.json` (chat modes), `reply.txt`, `error.json` (failures only) and `summary.txt`. A flat `chat-logs/index.jsonl` holds one compact line per call, and `chat-logs/latest.txt` names the most recent one. As with the other two folders, only the 50 most recent call folders are kept, and the writes are best-effort.
 
 ## Persistence
 

@@ -14,7 +14,7 @@ A small single-page todo app built with Next.js (App Router) and React. Everythi
 - Brainstorm: a full-screen chat overlay that answers any question, with the todo list as context and earlier turns kept so follow-up questions stay coherent. The AI can call the `search_todos` tool to look things up — a rich text query (phrases, `AND`/`OR`, `-term`, `term*`) with pagination, so it can page through a long list instead of guessing
 - Floating feedback widget: pick a category, give a 0–5 star rating, write a message and an optional name. Submissions are only kept in memory and are not sent anywhere.
 
-The three AI features are the only part of the app that talks to the network. They call the OpenRouter API from a server-side Route Handler, so the API key never reaches the browser. See [AI integration](ai.md).
+The three AI features are the only part of the app that talks to the network. They call the OpenRouter API from a server-side Route Handler, so the API key never reaches the browser. Every AI call is also written to disk in three git-ignored debug folders — `ai-captures/` (the effective request), `ai-logs/` (the whole exchange) and `chat-logs/` (the search input and output). See [AI integration](ai.md).
 
 ## Tech stack
 
@@ -35,8 +35,8 @@ Styling is plain global CSS (`app/globals.css`) with CSS variables. There is no 
 
 - [Getting started](getting-started.md): install, scripts, local dev
 - [Architecture](architecture.md): folder layout, data flow, state
-- [AI integration](ai.md): the OpenRouter API route, the `search_todos` tool, prompts and limits
-- [Components](components.md): `TodoApp`, `AiSearchBar`, `AiAssistant`, `Brainstorm` and `FeedbackWidget`
+- [AI integration](ai.md): the OpenRouter API route, the `search_todos` tool, prompts, limits and the debug logs
+- [Components](components.md): `TodoApp`, `AiSearchBar`, `AiAssistant`, `Brainstorm`, `FeedbackWidget` and the shared `aiReply` helpers
 - [Styling](styling.md): theme variables and CSS classes
 - [Issue triage](issue-triage.md): how Puku CLI classifies and labels issues
 - [Changelog](changelog.md)

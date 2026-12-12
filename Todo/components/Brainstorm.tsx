@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { stripMarkdown } from "@/components/aiReply";
 
 /**
  * Brainstorm — a chat panel that answers any question using the todo list as
@@ -55,14 +56,6 @@ type ToolTodo = {
   text: string;
   done: boolean;
 };
-
-/**
- * Removes the Markdown emphasis the model adds around names, so the reply
- * renders as plain text instead of showing raw `**` characters.
- */
-function stripMarkdown(text: string): string {
-  return text.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/__([^_]+)__/g, "$1");
-}
 
 /**
  * The shape of a successful reply from the route.
