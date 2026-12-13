@@ -1,16 +1,22 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
-import { matchSearchPicks, readSearchMatches } from "@/components/aiReply";
+import { matchSearchPicks, readSearchMatches, type AiToolCall } from "@/components/aiReply";
 import { captureExchange } from "./capture";
 import { logExchange, type AiLogErrorKind } from "./log";
-import { logSearchExchange, toToolSearches } from "./chat-log";
+import { logSearchExchange, toToolDiscoveries, toToolSearches } from "./chat-log";
+import { parseToolArguments } from "./tools";
+import { runSearchTools } from "./tools/catalog";
+import { SEARCH_TOOLS_TOOL } from "./tools/meta";
+import { ALWAYS_ON_TOOLS, TOOLS_BY_NAME, toWireTool } from "./tools/registry";
 import {
-  parseToolArguments,
-  runSearchTodos,
-  SEARCH_TODOS_TOOL,
-  SEARCH_TODOS_TOOL_DEFINITION,
-  type ToolTodo,
-} from "./tools";
+  buildToolsPayload,
+  createToolSession,
+  exposeTool,
+  withdrawTool,
+  type ToolSession,
+} from "./tools/session";
+import { SEARCH_TODOS_TOOL } from "./tools/todos/search-todos";
+import type { ToolContext, ToolTodo } from "./tools/types";
 
 /**
  * The AI gateway for the whole app.
@@ -65,15 +71,11 @@ export type AiMessage = {
  *
  * It is recorded separately from the reply so the browser can show what the
  * AI actually searched for, and so the log shows the same.
+ *
+ * The shape is the one declared in `components/aiReply.ts`, so the server and
+ * the browser cannot drift apart.
  */
-export type AiToolCall = {
-  /** The tool that was called. */
-  name: string;
-  /** The arguments the model sent, as JSON. */
-  arguments: string;
-  /** The result of the call, as JSON. */
-  result: string;
-};
+export type { AiToolCall } from "@/components/aiReply";
 
 /**
  * A message the model sent, together with any tool calls it made.
@@ -162,7 +164,7 @@ type UpstreamRequestPayload = {
   messages: ChatTurn[];
   max_tokens: number;
   /** The tools the model was offered, when any. */
-  tools?: typeof SEARCH_TODOS_TOOL_DEFINITION[];
+  tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
 };
 
 /**
@@ -276,7 +278,31 @@ function readReasoning(message: { content?: unknown }): string | undefined {
  * model answers in. A model that asks for a tool on every round never gets
  * there, and that is reported as a runaway search.
  */
-const MAX_TOOL_ROUNDS = 5;
+const MAX_TOOL_ROUNDS = 6;
+
+/**
+ * How many times the model may search the tool catalog.
+ *
+ * Discovery is budgeted separately from execution, because the two are not
+ * the same thing: a search for a tool is a step on the way to a tool call,
+ * not the work itself. Counting them together would let a model spend its
+ * whole budget looking for a tool and never call one.
+ *
+ * After the budget runs out the meta-tool is *withdrawn* from the set of
+ * tools the model can see, so it cannot be called again at all. That is
+ * stronger than refusing the call: the model is not offered a tool that
+ * always fails.
+ */
+const MAX_DISCOVERY_ROUNDS = 2;
+
+/**
+ * How many tool names the browser may claim to already know.
+ *
+ * The list is a hint, not a grant: every name is checked against the
+ * registry, so a browser can only name tools that really exist. The cap
+ * keeps a long list from becoming a way to flood the request.
+ */
+const MAX_KNOWN_TOOLS = 20;
 
 /**
  * Reads the query out of a tool call's arguments.
@@ -303,6 +329,71 @@ function readEffectiveQuery(result: string): string | undefined {
     // A result that is not JSON carries no query.
   }
   return undefined;
+}
+
+/**
+ * Builds a reply out of the tool's own results.
+ *
+ * The search mode's reply is the list of todos the tool found, one per line.
+ * When the model keeps searching instead of answering, that list is already
+ * there in the tool's result — so the reply is built from it rather than the
+ * whole request being failed.
+ *
+ * The last search that matched something wins: a later search that found
+ * nothing would otherwise throw away a good result.
+ *
+ * Returns `undefined` when no search matched anything, because there is
+ * nothing to reply with then.
+ */
+function fallbackFromToolCalls(toolCalls: AiToolCall[]): string | undefined {
+  for (let i = toolCalls.length - 1; i >= 0; i--) {
+    const call = toolCalls[i];
+
+    try {
+      const parsed: unknown = JSON.parse(call.result);
+      if (typeof parsed !== "object" || parsed === null) continue;
+
+      const results = (parsed as { results?: unknown }).results;
+      if (!Array.isArray(results)) continue;
+
+      const lines: string[] = [];
+
+      for (const entry of results) {
+        if (typeof entry !== "object" || entry === null) continue;
+        const text = (entry as { text?: unknown }).text;
+        if (typeof text === "string" && text.trim()) lines.push(`- ${text.trim()}`);
+      }
+
+      if (lines.length > 0) return lines.join("\n");
+    } catch {
+      // A result that is not JSON carries no todos.
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Reads a proposed change out of a tool's result.
+ *
+ * The write tools return `{ intent, text, done }`, so the intent can be read
+ * straight off the result. This mirrors `readToolIntent` on the client, but it
+ * lives on the server so the route can recognize a proposal it is about to
+ * throw away.
+ */
+function readIntentFromResult(result: string): { text: string } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+
+    const source = parsed as { intent?: unknown; text?: unknown };
+    if (source.intent !== "create" && source.intent !== "complete") return undefined;
+    if (typeof source.text !== "string" || !source.text.trim()) return undefined;
+
+    return { text: source.text.trim() };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -345,37 +436,66 @@ function findLastQuery(turns: ChatTurn[]): string | undefined {
 /**
  * Runs the tool the model asked for and returns its result as a JSON string.
  *
- * An unknown tool name gets an error result rather than an exception: the
- * model is told what went wrong and can recover, rather than the whole
- * request failing.
+ * The dispatcher is generic. The registry decides what a tool does; the
+ * dispatcher only handles the two things that are true of every tool — that an
+ * unknown name is an error the model can recover from, and that a handler
+ * which throws is an error result rather than a failed request.
  *
- * `previousQuery` is the query of the search that came before, and is filled
- * in by the caller when the model did not name one itself. It keeps a
- * follow-up question on the topic of the earlier search.
+ * The meta-tool is the one exception, because it is the only tool that
+ * changes what the model can do next: it searches the catalog and exposes
+ * what it finds. That is why it is handled here rather than through the
+ * registry — the registry has no way to reach the session.
  */
-function executeToolCall(
+async function executeToolCall(
   name: string,
   rawArguments: string,
-  todos: ToolTodo[],
-  previousQuery?: string,
-  question?: string,
-): string {
-  if (name !== SEARCH_TODOS_TOOL) {
+  ctx: ToolContext,
+  session: ToolSession,
+): Promise<string> {
+  // The meta-tool is special: it is the one tool that changes what the model
+  // can do next, so it is handled before the normal lookup.
+  if (name === SEARCH_TOOLS_TOOL) {
+    const { result } = runSearchTools(rawArguments, session);
+    return JSON.stringify(result);
+  }
+
+  const tool = session.exposed.get(name);
+
+  if (!tool) {
     return JSON.stringify({
-      error: `Unknown tool "${name}". The only available tool is "${SEARCH_TODOS_TOOL}".`,
+      error:
+        `Tool "${name}" is not available. Call "${SEARCH_TOOLS_TOOL}" to find the right tool, ` +
+        "then call it on the next step.",
     });
   }
 
-  const args = parseToolArguments(rawArguments);
+  // A tool that changes something does not propose the *same* change twice.
+  // The model sometimes re-issues a call it already made, and two identical
+  // cards would be one too many.
+  //
+  // The guard is keyed on the arguments, not on the tool name: "add milk and
+  // add eggs" is two calls to the same tool with different arguments, and
+  // both of them are legitimate.
+  const callKey = `${name}:${rawArguments}`;
 
-  // The model did not say which search it is continuing, so the last one is
-  // used. A search that names a `previousQuery` of its own is left alone, and
-  // an empty one starts a fresh search instead of continuing the earlier one.
-  if (previousQuery && typeof args.previousQuery !== "string") {
-    args.previousQuery = previousQuery;
+  if (tool.mutating === true && session.called.has(callKey)) {
+    return JSON.stringify({
+      error: `You already made this exact proposal. The card you made is still on screen.`,
+    });
   }
 
-  return JSON.stringify(runSearchTodos(todos, args, question));
+  session.called.add(callKey);
+
+  try {
+    const args = parseToolArguments(rawArguments);
+    return JSON.stringify(await tool.handler(args, ctx));
+  } catch (error) {
+    // A tool that fails does not fail the request. The model is told what
+    // went wrong and gets another turn.
+    return JSON.stringify({
+      error: error instanceof Error ? error.message : "The tool failed.",
+    });
+  }
 }
 
 /**
@@ -384,10 +504,18 @@ function executeToolCall(
  * The system prompt is sent as a leading `system` message, which is how the
  * Chat Completions API expects guidance to be delivered.
  *
- * When `tools` are given, the model may call one. The call is executed here
+ * When tools are available, the model may call one. The call is executed here
  * and its result is sent back, and the model is asked again — up to
  * `MAX_TOOL_ROUNDS` times — until it produces an answer. This is the standard
  * tool-calling loop of the Chat Completions API.
+ *
+ * The tools the model is offered are **rebuilt on every round** from the
+ * session, rather than fixed for the whole request. That is what lets the
+ * model reach a tool it did not know about at the start: the `search_tools`
+ * meta-tool exposes the tool it found, and the next round's payload carries
+ * that tool's schema. A tool the model has no use for never reaches the
+ * prompt at all, so the cost of the request does not grow with the size of
+ * the catalog.
  *
  * The raw upstream exchange is returned alongside the reply, and is attached to
  * every error that is thrown, so the caller can log the whole call whether it
@@ -399,14 +527,39 @@ async function createAiCompletion(
     model?: AiModel;
     maxTokens?: number;
     system?: string;
-    /** The tools the model may call. Omit them to disable tool calling. */
-    tools?: typeof SEARCH_TODOS_TOOL_DEFINITION[];
+    /**
+     * Whether the model may call tools at all.
+     *
+     * When this is false the model is sent no tools, so it answers from the
+     * prompt alone.
+     */
+    useTools?: boolean;
+    /**
+     * The names of the tools the browser already knows about.
+     *
+     * The browser sends the tools that were used earlier in the conversation,
+     * so a follow-up question does not have to search for them again. Every
+     * name is checked against the registry, so a browser can only name tools
+     * that really exist.
+     */
+    knownTools?: string[];
     /** The todos the tools search. */
     toolTodos?: ToolTodo[];
+    /** The mode the request came in. Tools behave differently per mode. */
+    mode?: "search" | "chat" | "brainstorm";
     /**
      * The user's question, used to work out a filter the model left out.
      */
     question?: string;
+    /**
+     * Whether a search that does not name a `previousQuery` continues the
+     * previous one.
+     *
+     * The chat modes want this: a follow-up question stays on the topic of
+     * the earlier search. The search mode does not: there every tool round is
+     * the model refining one query, so merging would narrow every retry.
+     */
+    mergeFollowUpQueries?: boolean;
   } = {},
 ): Promise<
   AiCompletion & {
@@ -419,9 +572,11 @@ async function createAiCompletion(
     model = DEFAULT_MODEL,
     maxTokens = DEFAULT_MAX_TOKENS,
     system,
-    tools,
+    useTools = false,
+    knownTools,
     toolTodos = [],
     question,
+    mergeFollowUpQueries = true,
   } = options;
 
   // The system prompt goes first in `messages`, which is how the Chat
@@ -436,12 +591,32 @@ async function createAiCompletion(
     ...chatMessages.filter((m) => m.role !== "system"),
   ];
 
+  // The session tracks which tools the model can see. It starts with the
+  // always-on set — the tools most requests need — so the common case costs
+  // no discovery round trip.
+  //
+  // The mode rule lives in the session, so the always-on set, the discovery
+  // loader and the `knownTools` below all go through the same gate. The
+  // search mode only reads: its reply contract is one todo per line, and the
+  // browser reads only that text — so a write tool called there would have
+  // its proposal thrown away.
+  const session = createToolSession(useTools ? ALWAYS_ON_TOOLS : [], options.mode ?? "chat");
+
+  // The tools the browser already knows about are exposed up front, so a
+  // follow-up question does not have to search for them again. The names are
+  // checked against the registry, so a browser cannot inject a tool: it can
+  // only name tools that already exist — and `exposeTool` applies the mode
+  // rule, so a browser cannot smuggle a write tool into the search mode.
+  for (const name of (knownTools ?? []).slice(0, MAX_KNOWN_TOOLS)) {
+    const tool = TOOLS_BY_NAME.get(name);
+    if (tool) exposeTool(session, tool);
+  }
+
   const captured: UpstreamCapture = {};
   const upstreamRequest: UpstreamRequestPayload = {
     model,
     messages,
     max_tokens: maxTokens,
-    ...(tools && tools.length > 0 ? { tools } : {}),
   };
 
   // Every tool call the model made, in order, for the log and the browser.
@@ -474,12 +649,27 @@ async function createAiCompletion(
     // as an empty reply.
     let exhausted = false;
 
+    // How many times the model has searched the tool catalog. Discovery is
+    // budgeted separately from execution so that looking for a tool cannot
+    // use up the rounds the tool call itself needs.
+    let discoveryRounds = 0;
+
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      // The tools the model is offered are rebuilt every round. A tool that
+      // was exposed a round ago is still there, and a tool that has just been
+      // exposed is there now.
+      const exposed = buildToolsPayload(session);
+      const wireTools = exposed.map(toWireTool);
+
+      if (wireTools.length > 0) {
+        upstreamRequest.tools = wireTools;
+      }
+
       const response = await client.chat.completions.create({
         model,
         messages: turns as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
         max_tokens: maxTokens,
-        ...(tools && tools.length > 0 ? { tools } : {}),
+        ...(wireTools.length > 0 ? { tools: wireTools } : {}),
       });
 
       // The SDK's own view of the response, kept alongside the raw body so the
@@ -546,19 +736,69 @@ async function createAiCompletion(
             continue;
           }
 
-          const result = executeToolCall(
+          // The context every tool handler receives. It is rebuilt for each
+          // call, because `previousQuery` changes as the searches run.
+          const ctx: ToolContext = {
+            todos: toolTodos,
+            question,
+            previousQuery: lastQuery,
+            mergeFollowUpQueries,
+            // The session's own map, so a tool can carry something to the
+            // next round.
+            state: session.state,
+          };
+
+          // The meta-tool is budgeted on its own. Once the budget is spent
+          // it is withdrawn from the set of tools the model can see, so the
+          // model is not even offered a tool that always fails.
+          if (call.function.name === SEARCH_TOOLS_TOOL && discoveryRounds >= MAX_DISCOVERY_ROUNDS) {
+            withdrawTool(session, SEARCH_TOOLS_TOOL);
+
+            toolCalls.push({
+              name: call.function.name,
+              arguments: call.function.arguments,
+              result: JSON.stringify({
+                error:
+                  "You have already looked for tools. Use one of the tools you now have, " +
+                  "or answer from what you already know.",
+              }),
+            });
+
+            turns.push({
+              role: "tool",
+              content: JSON.stringify({
+                error:
+                  "You have already looked for tools. Use one of the tools you now have, " +
+                  "or answer from what you already know.",
+              }),
+              tool_call_id: call.id,
+            });
+
+            continue;
+          }
+
+          if (call.function.name === SEARCH_TOOLS_TOOL) {
+            discoveryRounds++;
+          }
+
+          const result = await executeToolCall(
             call.function.name,
             call.function.arguments,
-            toolTodos,
-            lastQuery,
-            question,
+            ctx,
+            session,
           );
 
           // The topic that a later search continues is the query the search
           // actually ran, which is the earlier query merged with this one.
           // Carrying the raw query instead would drop the earlier terms on
           // the next follow-up.
-          lastQuery = readEffectiveQuery(result) ?? lastQuery;
+          //
+          // The topic is only carried forward when the searches are merged.
+          // Without the merging there is no topic to carry: each search stands
+          // on its own.
+          if (mergeFollowUpQueries) {
+            lastQuery = readEffectiveQuery(result) ?? lastQuery;
+          }
 
           toolCalls.push({
             name: call.function.name,
@@ -601,13 +841,37 @@ async function createAiCompletion(
 
     // The model asked for a tool on every round and never answered. That is
     // a runaway search, not an empty reply, and it is reported as such.
+    //
+    // Two cases are rescued instead of thrown away:
+    //
+    // - A proposed change. A write tool returns `{ intent, text, done }`, and
+    //   the browser turns that into a confirm card. The model proposed it
+    //   already, so the request is a success even though the model never got
+    //   around to explaining it in prose.
+    // - The search mode. There the tool's own result *is* the answer, so a
+    //   runaway search falls back to the last result instead of throwing away
+    //   a search that already worked.
     if (exhausted) {
-      throw new AiApiError(
-        "The AI kept searching instead of answering. Try asking a more specific question.",
-        502,
-        captured,
-        upstreamRequest,
-      );
+      const proposal = toolCalls
+        .map((call) => readIntentFromResult(call.result))
+        .find((intent) => intent !== undefined);
+
+      if (proposal) {
+        text = "I proposed a change to your list.";
+      } else {
+        const fallback = fallbackFromToolCalls(toolCalls);
+
+        if (fallback === undefined) {
+          throw new AiApiError(
+            "The AI kept searching instead of answering. Try asking a more specific question.",
+            502,
+            captured,
+            upstreamRequest,
+          );
+        }
+
+        text = fallback;
+      }
     }
 
     // A completed response with no text is not a usable answer either.
@@ -665,11 +929,21 @@ type RequestBody = {
   /**
    * Whether the model may call the `search_todos` tool.
    *
-   * The chat modes use it so the model can look things up instead of relying
-   * on a list pasted into the prompt. The search mode does not need it: it
-   * already receives the whole list and picks from it.
+   * Every mode uses it so the model can look things up instead of relying on
+   * a list pasted into the prompt. The chat modes search when the answer
+   * depends on which todos exist, and the search mode searches to find the
+   * matches it then lists.
    */
   useTools?: boolean;
+  /**
+   * The names of the tools the browser already knows about.
+   *
+   * The browser sends the tools it used in the earlier turns of the
+   * conversation, so a follow-up question does not have to search for them
+   * again. The server does not trust the list — a name that is not in the
+   * registry is ignored — but it does use it to skip the discovery round.
+   */
+  knownTools?: string[];
   /**
    * Earlier turns of the conversation, oldest first.
    *
@@ -951,49 +1225,85 @@ export async function POST(request: Request) {
 
   const list = todos.length ? todos.join(", ") : "the todo list is empty";
 
-  // The tool is offered in the chat modes, where the model answers questions
-  // about the list. The search mode does not need it: it already receives the
-  // whole list and picks the matching todos itself.
-  const useTools = body.useTools === true && mode !== "search";
-  const tools = useTools ? [SEARCH_TODOS_TOOL_DEFINITION] : undefined;
+  // The tools are offered to every mode that asks for it. The chat modes use
+  // them to look things up instead of relying on a list pasted into the
+  // prompt, and the search mode uses them to find the matches it then lists.
+  //
+  // The set of tools is not decided here — it is decided per round by the
+  // session, so the model is only ever offered the tools it can actually
+  // use. All this flag says is whether tools are available at all.
+  const useTools = body.useTools === true;
+
+  // The tools the browser already knows about from earlier in the
+  // conversation. They are exposed up front, so a follow-up question does
+  // not have to search for them again.
+  const knownTools = Array.isArray(body.knownTools)
+    ? body.knownTools.filter((name): name is string => typeof name === "string")
+    : [];
 
   const system =
     mode === "search"
-      ? "You are a todo search assistant. Given a list of todos and a search query, reply with the todos " +
-        "that best match the query, most relevant first, one per line and prefixed with a dash. " +
-        "Reply with the todo text only, no commentary. If nothing matches, reply with exactly: NO_MATCH. " +
-        "Never invent todos that are not in the list. " +
-        "Be terse: output only the matching todos, nothing else."
+      ? useTools
+        ? "You are a todo search assistant. Given a search query, reply with the todos that match it, " +
+          "one per line and prefixed with a dash. " +
+          "Reply with the todo text only, no commentary. If nothing matches, reply with exactly: NO_MATCH. " +
+          "Never invent todos that are not in the list. " +
+          "Be terse: output only the matching todos, nothing else. " +
+          "Use the `search_todos` tool to find the matches — the list is not in your prompt, the tool " +
+          "is the only way to see it. Make the query good the first time: put the words you are sure " +
+          "about in the query and the alternatives in `anyOf`. The `anyOf` words are alternatives to the " +
+          "query, so a todo that matches the query exactly is still found. " +
+          "If it returns no matches, call it at most once more with a broader query — but never with " +
+          "a query that repeats or narrows the previous one, because a narrower query can only match less. " +
+          "Then stop searching and answer: list only the todos the tool returned, one per line, in the " +
+          "order it returned them, with no commentary and no numbering. " +
+          "If the tool returns nothing, reply with exactly: NO_MATCH."
+        : "You are a todo search assistant. Given a list of todos and a search query, reply with the todos " +
+          "that best match the query, most relevant first, one per line and prefixed with a dash. " +
+          "Reply with the todo text only, no commentary. If nothing matches, reply with exactly: NO_MATCH. " +
+          "Never invent todos that are not in the list. " +
+          "Be terse: output only the matching todos, nothing else."
       : mode === "brainstorm"
         ? "You are Brainstorm, a helpful assistant with access to the user's todo list. " +
           "Answer any question the user asks. When the question relates to their todos, ground your answer in " +
           "the actual list you were given and refer to the specific todos by their text. " +
           "When the question is general, answer it well and mention the todos only if they are genuinely relevant. " +
-          "Never invent todos that are not in the list, and never claim to have added, removed or changed a todo — " +
-          "you can only read the list. " +
+          "Never invent todos that are not in the list. " +
+          "When a tool proposes a change to the list, the user is asked to confirm it, so never claim " +
+          "that you have already added, removed or changed a todo. " +
           "Keep answers under 200 words. Reply in plain text without Markdown formatting."
         : "You are a concise todo-list assistant. Answer using only the todos provided. " +
           "Keep answers under 120 words. If the question is unrelated to the list, say so briefly. " +
           "Reply in plain text without Markdown formatting.";
 
-  // The chat modes are told how to use the tool. Without this the model tends
+  // The chat modes are told how to use the tools. Without this the model tends
   // to answer from the prompt list alone and never searches, which defeats the
-  // point of having the tool.
+  // point of having the tools.
+  //
+  // The instructions are deliberately short. The details of how each tool
+  // works live in the tool's own description, which is sent with its schema —
+  // so the model already has them, and repeating them here would send the
+  // same information twice.
   const toolInstructions = useTools
-    ? " You have a `search_todos` tool that searches the user's todo list. " +
-      "Call it whenever the answer depends on which todos exist — for example when the user asks " +
-      "what is on their list, what they still have to do, or to find something by keyword or phrase. " +
-      "The tool supports a rich query: quoted phrases for an exact match, AND and OR to combine terms, " +
-      "parentheses to group alternatives, -term to exclude a term and term* for a prefix match. " +
-      "Its results are paginated, so when it reports that there are more matches, call it again with " +
-      "the next page. " +
-      "Base your answer on what the tool returns, and name the todos it found. " +
-      "When the user refers back to an earlier search — with words like \"those\", \"them\" or \"of \" + " +
-      "those\" — pass the earlier query as `previousQuery` so the search stays on the same topic, " +
-      "and only change what the question adds, such as the done status."
+    ? " You have tools that act on the user's todo list. Call the one that fits; each tool's " +
+      "description says what it does and how to use it. " +
+      "Base your answer on what the tools return, and name the todos they found. " +
+      (mode === "search"
+        ? "The search tool is the source of truth for the matches: list the todos it returned and " +
+          "nothing else. Pass the user's query as the tool's `query`, and put any words that might " +
+          "mean the same thing in the tool's `anyOf` list — the query needs every one of its terms " +
+          "to match, so do not put several words in the query itself. " +
+          "Search once, then answer with what came back. " +
+          "Do not pass a `previousQuery` — every call is a fresh search, not a continuation. "
+        : "When the user refers back to an earlier search — with words like \"those\", \"them\" or " +
+          "\"of those\" — pass the earlier query as `previousQuery` so the search stays on the same " +
+          "topic, and only change what the question adds, such as the done status. ") +
+      "If none of the tools you have does what the user asked for, call `search_tools` once with a " +
+      "few words describing what they want to do. The matching tool becomes callable on your next " +
+      "step, so call it straight away rather than searching again."
     : "";
 
-  const systemWithTool = tools ? system + toolInstructions : system;
+  const systemWithTool = useTools ? system + toolInstructions : system;
 
   // The brainstorm mode keeps the earlier turns so follow-up questions still
   // know what "that" or "it" refers to. The other modes are single-turn.
@@ -1100,11 +1410,30 @@ export async function POST(request: Request) {
           role: "user",
           content:
             mode === "search"
-              ? `Current todos: ${list}\n\nSearch query: ${question}`
+              ? useTools
+                ? `Search query: ${question}`
+                : `Current todos: ${list}\n\nSearch query: ${question}`
               : `Current todos: ${list}\n\nQuestion: ${question}`,
         },
       ],
-      { system: systemWithTool, maxTokens, tools, toolTodos, question },
+      {
+        system: systemWithTool,
+        maxTokens,
+        useTools,
+        knownTools,
+        mode,
+        toolTodos,
+        // The done filter is worked out from the question, which is what
+        // makes "which of those are still open?" find the open todos. The
+        // search bar's query is a keyword search, not a question about the
+        // done status, so the filter is not inferred from it there: a search
+        // for "pending" would otherwise hide every completed todo that
+        // happens to contain the word.
+        question: mode === "search" ? undefined : question,
+        // The search mode searches once and lists the matches, so its tool
+        // rounds are refinements of one query rather than follow-up questions.
+        mergeFollowUpQueries: mode !== "search",
+      },
     );
 
     const payload = {
@@ -1156,6 +1485,9 @@ export async function POST(request: Request) {
         : {}),
       ...(result.toolCalls.length > 0
         ? { toolSearches: toToolSearches(result.toolCalls) }
+        : {}),
+      ...(result.toolCalls.length > 0
+        ? { toolDiscoveries: toToolDiscoveries(result.toolCalls) }
         : {}),
       model: result.model,
       maxTokens,

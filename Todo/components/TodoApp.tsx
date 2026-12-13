@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AiAssistant, AiSearchBar, normalizeTodoText } from "@/components/AiFeatures";
+import { applyCompletion, type TodoIntent } from "@/components/aiReply";
 import Brainstorm from "@/components/Brainstorm";
 
 // TYpe todo
@@ -13,8 +14,9 @@ type Todo = {
   /**
    * When the todo was created, as an ISO timestamp.
    *
-   * It is not stored anywhere — the list lives in React memory — but the AI
-   * search tool filters on it, so it travels with the todo in the request.
+   * The list is kept in React memory and synced to the shared store on the
+   * server, so this travels with the todo to the AI search tool, which
+   * filters on it.
    */
   createdAt?: string;
 };
@@ -24,13 +26,18 @@ type Theme = "dark" | "light";
 // Must match the duration of the `item-out` animation in globals.css.
 const LEAVE_MS = 220;
 
-// The seed list lives in `public/data.json` and is fetched on mount. It is a
-// static file bundled with the app, so this stays offline and needs no API
-// route or backend.
+// The shared list lives on the server, so the MCP server can search it too.
+// The route falls back to the static seed file when it is unreachable.
+const TODOS_URL = "/api/todos";
 const DATA_URL = "/data.json";
 
-// All state lives in React memory only — no localStorage, no backend.
-// Refreshing the page reloads the seed list from `public/data.json`.
+// How long the list waits before it is written back, so a burst of changes
+// (marking several todos done, or clearing the completed ones) is one
+// request rather than one per todo.
+const SAVE_DEBOUNCE_MS = 400;
+
+// The list is held in React memory and synced to the shared store on the
+// server. Refreshing the page reloads the list from the store.
 export default function TodoApp() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [text, setText] = useState("");
@@ -45,54 +52,130 @@ export default function TodoApp() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Load the seed todos. A malformed or missing file leaves the list empty
-  // rather than breaking the page, and the error is surfaced to the user.
+  // The latest list, kept in a ref so the save timer always sends fresh data
+  // without having to re-subscribe on every change.
+  //
+  // The ref is assigned during render rather than in an effect, so it is
+  // never a commit behind the state. An effect would run after the commit,
+  // which means a save fired in between would send the previous list — and a
+  // flush on unmount could lose the last change entirely.
+  const todosRef = useRef<Todo[]>([]);
+  todosRef.current = todos;
+
+  // Whether the initial load has finished. Nothing is written to the store
+  // before it has: the write replaces the whole list, so a save that fires
+  // while the load is still in flight would store a list that never had the
+  // loaded todos in it.
+  const loadedRef = useRef(false);
+
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Writes the list to the shared store. */
+  const save = useCallback(() => {
+    if (!loadedRef.current) return;
+
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+
+    saveTimer.current = setTimeout(() => {
+      void fetch(TODOS_URL, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ todos: todosRef.current }),
+      }).catch(() => {
+        // The list stays in memory. The next change retries the write.
+      });
+    }, SAVE_DEBOUNCE_MS);
+  }, []);
+
+  // A pending write is flushed on unmount, so a change made just before
+  // navigating away is not lost.
+  useEffect(() => {
+    return () => {
+      if (!saveTimer.current) return;
+      clearTimeout(saveTimer.current);
+      void fetch(TODOS_URL, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ todos: todosRef.current }),
+      }).catch(() => {
+        // Nothing to do — the page is going away.
+      });
+    };
+  }, []);
+
+  // Load the todos. The shared store is the source of truth; the static seed
+  // file is the fallback when the route is unreachable, so the app still
+  // works on its own.
   useEffect(() => {
     let cancelled = false;
 
-    fetch(DATA_URL)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
-        return res.json();
-      })
-      .then((data: unknown) => {
+    const isTodo = (item: unknown): item is Todo =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as Todo).id === "string" &&
+      typeof (item as Todo).text === "string" &&
+      typeof (item as Todo).done === "boolean";
+
+    const readList = (payload: unknown): Todo[] => {
+      const list =
+        typeof payload === "object" && payload !== null && Array.isArray((payload as { todos?: unknown }).todos)
+          ? ((payload as { todos: unknown }).todos as unknown[])
+          : payload;
+
+      if (!Array.isArray(list)) throw new Error("Expected an array of todos");
+
+      return list.filter(isTodo);
+    };
+
+    const load = (url: string): Promise<Todo[]> =>
+      fetch(url)
+        .then((res) => {
+          if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+          return res.json();
+        })
+        .then(readList);
+
+    load(TODOS_URL)
+      .catch(() => load(DATA_URL))
+      .then((loaded) => {
         if (cancelled) return;
-        if (!Array.isArray(data)) throw new Error("Expected an array of todos");
-        const seeded = data.filter(
-          (item): item is Todo =>
-            typeof item === "object" &&
-            item !== null &&
-            typeof (item as Todo).id === "string" &&
-            typeof (item as Todo).text === "string" &&
-            typeof (item as Todo).done === "boolean",
-        );
         // The seed file carries no dates, so the seeded todos are stamped with
         // the moment they were loaded. That keeps the date filters usable:
         // a todo without a date would be excluded by every date filter, and
         // the model would report that the list is empty.
         const loadedAt = new Date().toISOString();
-        const dated = seeded.map((todo) => ({ ...todo, createdAt: todo.createdAt ?? loadedAt }));
+        const dated = loaded.map((todo) => ({ ...todo, createdAt: todo.createdAt ?? loadedAt }));
         // Merge rather than replace: the add form is usable while the fetch
         // is in flight, and a todo added in that window must survive. A todo
-        // already in state wins over a seed entry with the same id.
-        setTodos((prev) => {
-          const prevIds = new Set(prev.map((t) => t.id));
-          return [...dated.filter((s) => !prevIds.has(s.id)), ...prev];
-        });
+        // already in state wins over a loaded entry with the same id.
+        const loadedIds = new Set(dated.map((t) => t.id));
+        const merged = [...dated, ...todosRef.current.filter((t) => !loadedIds.has(t.id))];
+        todosRef.current = merged;
+        setTodos(merged);
         setLoadError(false);
         setLoading(false);
+        // The load is the point where the list becomes writable. Until now a
+        // save would have replaced the stored list with one that never had
+        // the loaded todos in it.
+        loadedRef.current = true;
+        // The merged list is written back, so a todo added while the load was
+        // in flight reaches the store too.
+        save();
       })
       .catch(() => {
         if (cancelled) return;
         setTodos([]);
         setLoading(false);
         setLoadError(true);
+        // The load failed, so there is nothing to write. The list stays in
+        // memory and the next change tries the store again.
+        loadedRef.current = true;
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [save]);
 
   const addTodo = (e: FormEvent) => {
     e.preventDefault();
@@ -103,10 +186,13 @@ export default function TodoApp() {
       { id: crypto.randomUUID(), text: value, done: false, createdAt: new Date().toISOString() },
     ]);
     setText("");
+    save();
   };
 
-  const toggleTodo = (id: string) =>
+  const toggleTodo = (id: string) => {
     setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+    save();
+  };
 
   // Mark items as leaving so they can play their exit animation, then remove them.
   const animateOut = (ids: string[]) => {
@@ -119,12 +205,44 @@ export default function TodoApp() {
         ids.forEach((id) => next.delete(id));
         return next;
       });
+      save();
     }, LEAVE_MS);
   };
 
   const removeTodo = (id: string) => animateOut([id]);
 
   const clearCompleted = () => animateOut(todos.filter((t) => t.done).map((t) => t.id));
+
+  // Applies a change the AI proposed.
+  //
+  // The AI cannot change the list itself — it only describes the change, and
+  // the user decides, by clicking the card the proposal came with.
+  const acceptIntent = (intent: TodoIntent) => {
+    if (intent.intent === "create") {
+      setTodos((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          text: intent.text,
+          done: intent.done,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      save();
+
+      return;
+    }
+
+    // A completion names the todo by its text, because that is what the
+    // model saw — or by its id, when the model gave one. `applyCompletion`
+    // holds the matching rules.
+    setTodos((prev) => applyCompletion(prev, intent));
+    save();
+  };
+
+  // Dismissing a proposal changes nothing. The card hides itself, so the
+  // handler only has to exist.
+  const dismissIntent = () => {};
 
   // Only the visible list is filtered — every todo stays in state, so clearing
   // the search restores it and "Clear completed" still sees the whole list.
@@ -161,7 +279,17 @@ export default function TodoApp() {
 
   return (
     <main className="container">
-      <AiAssistant todos={todos.map((t) => t.text)} />
+      <AiAssistant
+        todos={todos.map((t) => t.text)}
+        toolTodos={todos.map((t) => ({
+          id: t.id,
+          text: t.text,
+          done: t.done,
+          ...(t.createdAt ? { createdAt: t.createdAt } : {}),
+        }))}
+        onAcceptIntent={acceptIntent}
+        onDismissIntent={dismissIntent}
+      />
       <Brainstorm
         todos={todos.map((t) => t.text)}
         toolTodos={todos.map((t) => ({
@@ -170,6 +298,8 @@ export default function TodoApp() {
           done: t.done,
           ...(t.createdAt ? { createdAt: t.createdAt } : {}),
         }))}
+        onAcceptIntent={acceptIntent}
+        onDismissIntent={dismissIntent}
       />
       <header className="header">
         <h1>📝 Todo</h1>
@@ -187,6 +317,12 @@ export default function TodoApp() {
 
       <AiSearchBar
         todos={todos.map((t) => t.text)}
+        toolTodos={todos.map((t) => ({
+          id: t.id,
+          text: t.text,
+          done: t.done,
+          ...(t.createdAt ? { createdAt: t.createdAt } : {}),
+        }))}
         onResults={setAiMatches}
         onClear={() => setAiMatches(null)}
       />
@@ -230,7 +366,7 @@ export default function TodoApp() {
 
       {loadError && (
         <p className="status error" role="alert">
-          Could not load todos from data.json. Add your own todos below.
+          Could not load your todos. Add your own todos below.
         </p>
       )}
 

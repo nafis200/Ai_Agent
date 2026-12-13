@@ -1,13 +1,14 @@
 /**
- * The `search_todos` tool.
+ * The search logic behind the `search_todos` tool.
  *
- * This is the only tool the AI can call. It searches the user's todo list and
- * is the mechanism the chatbot uses to look things up instead of guessing from
- * a list that was pasted into the prompt.
+ * This module holds the *how* of searching: the rich query parser, the
+ * matcher, the filter inference and the paginated run. The tool's *shape* —
+ * its name, its description and its JSON schema — lives in the registry at
+ * `tools/todos/search-todos.ts`, which is where every tool is declared.
  *
- * The tool runs on the server, against the todos the browser sent with the
- * request. The app keeps its todos in React memory, so the list the model
- * searches is the list the caller saw when it asked.
+ * Keeping the two apart matters as the app grows: the registry is the part
+ * that changes when a tool is added, and this is the part that changes when
+ * the *search* gets better.
  *
  * Two things make the search more than a substring match:
  *
@@ -20,84 +21,18 @@
  *
  * The module is deliberately free of any AI-SDK types: it takes plain strings
  * and numbers and returns plain JSON. The SDK plumbing lives in `route.ts`.
+ *
+ * ⚠ Keep this module free of *value* imports. The MCP server imports it
+ * directly (`mcp-server/search.mjs`) using Node's native TypeScript
+ * type-stripping, which erases type-only imports but cannot resolve the `@/`
+ * path alias or an extensionless path. A value import would break the MCP
+ * server with `ERR_MODULE_NOT_FOUND`.
  */
 
-/** The name the model uses to call the tool. */
-export const SEARCH_TODOS_TOOL = "search_todos";
-
-/** The tool as the Chat Completions API expects it. */
-export const SEARCH_TODOS_TOOL_DEFINITION = {
-  type: "function" as const,
-  function: {
-    name: SEARCH_TODOS_TOOL,
-    description:
-      "Search the user's todo list with a rich text query. Use it whenever the answer depends on " +
-      "which todos exist, rather than on what the user just said. The query supports quoted phrases " +
-      '("meeting notes"), AND / OR operators, negation (-urgent) and prefix wildcards (qu*). ' +
-      "Results are paginated: pass `page` to fetch more. Filters can narrow the search further, " +
-      "for example by `done` status or a date range.",
-    parameters: {
-      type: "object" as const,
-      properties: {
-        query: {
-          type: "string",
-          description:
-            "The search query. Supports quoted phrases, AND/OR operators, parentheses to group " +
-            "alternatives, -term to exclude a term and term* for prefix matching. An empty query " +
-            "matches every todo, which is useful with the filters alone.",
-        },
-        page: {
-          type: "integer",
-          description:
-            "Which page of results to return, starting at 1. Only needed when there are more results " +
-            "than fit on the first page.",
-        },
-        pageSize: {
-          type: "integer",
-          description:
-            "How many results to return per page. Defaults to 20, maximum 50.",
-        },
-        previousQuery: {
-          type: "string",
-          description:
-            "The query of the search this one continues. When the user refers back " +
-            "to an earlier result — with words like \"those\" or \"them\" — pass the " +
-            "earlier query here so the search stays on the same topic. The tool " +
-            "combines it with the current query, so the current query can only " +
-            "narrow the earlier one down. Pass an empty string to start a new " +
-            "search that has nothing to do with the previous one.",
-        },
-        done: {
-          type: "boolean",
-          description:
-            "When true, only completed todos are returned. When false, only open todos. Omit to " +
-            "search both. Set this whenever the question is about which todos are done or still " +
-            "open, such as \"which of those are still not done?\".",
-        },
-        createdAfter: {
-          type: "string",
-          description:
-            "Only todos created on or after this date (YYYY-MM-DD). Optional filter.",
-        },
-        createdBefore: {
-          type: "string",
-          description:
-            "Only todos created on or before this date (YYYY-MM-DD). Optional filter.",
-        },
-      },
-      required: ["query"],
-    },
-  },
-};
+import type { ToolTodo } from "./tools/types";
 
 /** A todo as the tool sees it. */
-export type ToolTodo = {
-  id: string;
-  text: string;
-  done: boolean;
-  /** ISO timestamp, when the todo carries one. */
-  createdAt?: string;
-};
+export type { ToolTodo };
 
 /** The parsed shape of a rich text query. */
 export type ParsedQuery = {
@@ -426,6 +361,14 @@ const MAX_PAGE = 1000;
 /** The arguments the model passes to the tool. */
 export type SearchTodosArgs = {
   query?: unknown;
+  /**
+   * Alternative words for the same thing.
+   *
+   * The query requires every one of its terms to match, so a concept whose
+   * exact wording is unknown is searched through this instead: a todo matches
+   * when it contains any one of these words.
+   */
+  anyOf?: unknown;
   page?: unknown;
   pageSize?: unknown;
   done?: unknown;
@@ -572,6 +515,21 @@ function quote(term: string): string {
 }
 
 /**
+ * Reads a list of strings out of an argument.
+ *
+ * The model may send an array of strings, or a single string where the words
+ * are separated by commas, so both are accepted. Empty entries are dropped.
+ */
+function readStringList(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+
+  return raw
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+/**
  * Reads a boolean argument, returning `undefined` when it was not given.
  *
  * The model may send a boolean, a string like `"true"` or a number, so the
@@ -647,6 +605,31 @@ export function runSearchTodos(
   const effectiveQuery = mergeQueries(previousQuery, query);
 
   const parsedQuery = parseQuery(effectiveQuery);
+
+  // The alternative words join the query's own terms as alternatives, so a
+  // todo matches when it contains any one of them.
+  //
+  // They are *alternatives*, not an extra requirement. Adding them as their
+  // own group would make the search narrower rather than wider: every group
+  // has to match, so "milk" AND ("grocery" OR "shopping") would throw away
+  // "Buy milk" — the exact match — and find only the todos that mention both
+  // the concept and one of its synonyms.
+  //
+  // The alternatives go into the first group, because that is the group that
+  // holds the terms of the query itself. A query with no terms of its own —
+  // the model searching with the alternatives alone — leaves the first group
+  // empty, so the alternatives become that group.
+  const anyOf = readStringList(args.anyOf);
+  if (anyOf.length > 0) {
+    if (parsedQuery.groups.length === 0) {
+      parsedQuery.groups = [anyOf];
+    } else {
+      parsedQuery.groups = [
+        [...parsedQuery.groups[0], ...anyOf],
+        ...parsedQuery.groups.slice(1),
+      ];
+    }
+  }
 
   const matches = todos.filter((todo) => {
     if (done !== undefined && todo.done !== done) return false;

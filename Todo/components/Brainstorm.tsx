@@ -2,7 +2,14 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { stripMarkdown } from "@/components/aiReply";
+import {
+  readToolIntents,
+  stripMarkdown,
+  type AiToolCall,
+  type TodoIntent,
+  type ToolTodo,
+} from "@/components/aiReply";
+import TodoActionCard from "@/components/TodoActionCard";
 
 /**
  * Brainstorm — a chat panel that answers any question using the todo list as
@@ -25,17 +32,13 @@ type Turn = {
   reasoning?: string;
   /** The tools the model called while producing this turn. */
   toolCalls?: AiToolCall[];
-};
-
-/**
- * A tool call the model made, as the route reports it.
- */
-type AiToolCall = {
-  name: string;
-  /** The arguments the model sent, as a JSON string. */
-  arguments: string;
-  /** The result of the call, as a JSON string. */
-  result: string;
+  /**
+   * The changes the AI proposed to the todo list.
+   *
+   * The app keeps its todos in React memory, so the AI cannot change the
+   * list itself — it proposes a change and the user accepts or dismisses it.
+   */
+  intents?: TodoIntent[];
 };
 
 type BrainstormProps = {
@@ -46,15 +49,14 @@ type BrainstormProps = {
    * them.
    */
   toolTodos?: ToolTodo[];
-};
-
-/**
- * A todo as the search tool sees it.
- */
-type ToolTodo = {
-  id: string;
-  text: string;
-  done: boolean;
+  /**
+   * Called when the user accepts a change the AI proposed.
+   */
+  onAcceptIntent?: (intent: TodoIntent) => void;
+  /**
+   * Called when the user dismisses a change the AI proposed.
+   */
+  onDismissIntent?: (intent: TodoIntent) => void;
 };
 
 /**
@@ -72,6 +74,9 @@ type AiReply = {
  * The query the model searched for is shown, because that is the part that
  * tells the user what the AI actually looked up. The arguments are JSON, so
  * they are parsed rather than shown raw.
+ *
+ * The tool's name is the fallback, because the registry holds many tools and
+ * not every one of them has a query to show.
  */
 function describeToolCall(call: AiToolCall): string {
   let query = "";
@@ -86,7 +91,23 @@ function describeToolCall(call: AiToolCall): string {
     // Malformed arguments simply mean there is no query to show.
   }
 
-  return query ? `Searched todos for "${query}"` : "Searched todos";
+  if (call.name === "search_tools") {
+    return query ? `Looked for a tool for "${query}"` : "Looked for a tool";
+  }
+
+  if (call.name === "search_todos") {
+    return query ? `Searched todos for "${query}"` : "Searched todos";
+  }
+
+  if (call.name === "todos_create") {
+    return "Proposed a new todo";
+  }
+
+  if (call.name === "todos_complete") {
+    return "Proposed completing a todo";
+  }
+
+  return `Used ${call.name}`;
 }
 
 /**
@@ -150,7 +171,12 @@ async function readReply(response: Response): Promise<AiReply> {
  * It renders as a full-screen overlay, because the answers are long and a
  * chat transcript needs the room.
  */
-export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
+export default function Brainstorm({
+  todos,
+  toolTodos = [],
+  onAcceptIntent,
+  onDismissIntent,
+}: BrainstormProps) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -203,6 +229,16 @@ export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
     setTurns(nextTurns);
 
     try {
+      // The tools the model used earlier in the conversation are sent back,
+      // so a follow-up question does not have to search for them again. The
+      // server checks every name against the registry, so this is a hint and
+      // not a way to reach a tool that does not exist.
+      const knownTools = [
+        ...new Set(
+          turns.flatMap((t) => (t.toolCalls ?? []).map((call) => call.name)),
+        ),
+      ];
+
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -216,6 +252,7 @@ export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
           // The tool searches the structured list, so the done flag and the id
           // travel with it.
           toolTodos,
+          knownTools,
           // The earlier turns are sent back so the model knows what a
           // follow-up question refers to. The tool calls travel with them, so
           // a follow-up like "which of those are still open?" keeps the topic
@@ -236,6 +273,7 @@ export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
       }
 
       const reply = await readReply(response);
+      const intents = readToolIntents(reply.toolCalls);
 
       setTurns([
         ...nextTurns,
@@ -244,6 +282,7 @@ export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
           content: stripMarkdown(reply.text ?? ""),
           reasoning: reply.reasoning,
           toolCalls: reply.toolCalls,
+          ...(intents.length > 0 ? { intents } : {}),
         },
       ]);
     } catch {
@@ -307,6 +346,19 @@ export default function Brainstorm({ todos, toolTodos = [] }: BrainstormProps) {
                 )}
 
                 <p className="brainstorm-bubble">{turn.content}</p>
+
+                {turn.intents && turn.intents.length > 0 && (
+                  <div className="brainstorm-intents">
+                    {turn.intents.map((intent, j) => (
+                      <TodoActionCard
+                        key={j}
+                        intent={intent}
+                        onAccept={(accepted) => onAcceptIntent?.(accepted)}
+                        onDismiss={(dismissed) => onDismissIntent?.(dismissed)}
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {turn.reasoning && (
                   <details className="brainstorm-reasoning">

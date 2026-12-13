@@ -521,3 +521,85 @@ must be yaml file
 # 4.7 Tool Search
 
 first index, last index etc etc
+
+# please figure out all the possible tools for ai in this system and ensure everything.
+
+
+
+# now think about this scenario:-
+
+- i have only 10+ tools right now. what if i have 200+ tools?
+- which easily possible as my app grows. so, please implement
+- tool searching concept properly to ensure you optimize the
+- token consume and also make the chat ai more powerful.
+- also organize the tools properly so i can manage 200+ tools in
+near future.
+
+
+# Tools Search calling two
+
+1. function we implement
+2. already antrophic also implement
+
+
+# ensure proper console log in the tools like before
+
+
+# Class 6
+
+# 6.1 Built in server Tools(web Search, Code Execution, Memory,bash)
+
+
+
+# 6.2 Custom MCP
+
+Build our custom mcp
+
+# https://github.com/weather-mcp/weather-mcp
+
+# # Claude Code
+claude mcp add weather -- npx -y @dangahagan/weather-mcp@latest
+
+
+# cat /home/nafis-ahamed/.claude.json
+
+
+puku mcp add weather -- npx -y @dangahagan/weather-mcp@latest
+
+
+cat /home/nafis-ahamed/.puku-cli.json
+
+just call at weather hooks
+
+what is the current weather in dhaka 
+
+# 6.3 Github mcp server 
+
+please setup at local or project scope github mcp server 
+
+{
+  "servers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${input:github_mcp_pat}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "github_mcp_pat",
+      "description": "GitHub Personal Access Token",
+      "password": true
+    }
+  ]
+}
+
+
+Dont go classic token work at fine tune token
+
+# 6.4 Building Custom MCP server
+
+i want to offer my todo tools/apis through mcp server so anyone can access those privately with a fixed api key.

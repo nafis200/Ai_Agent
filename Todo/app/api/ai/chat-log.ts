@@ -97,6 +97,29 @@ export type ChatLogToolSearch = {
 };
 
 /**
+ * A tool-discovery call the model made.
+ *
+ * These are logged apart from the searches. A discovery call is not a lookup
+ * of the user's todos — it is the model working out which tool to use — so
+ * keeping the two in one file would make the search log lie about what was
+ * searched.
+ */
+export type ChatLogToolDiscovery = {
+  /** The tool the model called. */
+  name: string;
+  /** The arguments the model sent, as JSON. */
+  arguments: string;
+  /** The result of the call, as JSON. */
+  result: string;
+  /** The query the model searched the catalog with. */
+  query?: string;
+  /** The names of the tools that matched. */
+  matched?: string[];
+  /** The names of the tools that were made callable. */
+  loaded?: string[];
+};
+
+/**
  * Everything that happened during one call to `/api/ai`.
  *
  * The upstream fields are all optional because a call can fail before the
@@ -117,6 +140,8 @@ export type ChatLogInput = {
   matches?: string[];
   /** The searches the model ran with the tool, for the chat modes. */
   toolSearches?: ChatLogToolSearch[];
+  /** The tool-discovery calls the model made. */
+  toolDiscoveries?: ChatLogToolDiscovery[];
   /** The model that answered, or that was asked for. */
   model?: string;
   /** The token budget that was requested. */
@@ -289,26 +314,50 @@ function describeSummary(input: ChatLogInput): string {
   lines.push("── search output ─────────────────────────────────");
   if (input.error) {
     lines.push("(the call failed)");
-  } else if (input.toolSearches && input.toolSearches.length > 0) {
-    for (const [index, search] of input.toolSearches.entries()) {
-      lines.push(`tool call ${index + 1}: ${search.name}`);
-      lines.push(`  query: ${search.query ?? "(none)"}`);
-      if (search.effectiveQuery) lines.push(`  effective query: ${search.effectiveQuery}`);
-      if (search.filter) {
-        lines.push(`  filter: done = ${search.filter.done}`);
-      }
-      lines.push(`  total: ${search.total ?? search.matches?.length ?? 0}`);
-      for (const match of search.matches ?? []) {
-        lines.push(`  - ${match.text}${match.done ? " (done)" : ""}`);
-      }
-    }
-  } else if (input.matches) {
-    lines.push(`matches (${input.matches.length}):`);
-    for (const match of input.matches) {
-      lines.push(`  - ${match}`);
-    }
   } else {
-    lines.push("(no matches)");
+    // The tool calls are shown when there are any, and the final match list is
+    // shown too when there is one. The search mode has both: the tool calls
+    // say what the model looked up, and the matches are what the user ended
+    // up seeing.
+    if (input.toolSearches && input.toolSearches.length > 0) {
+      for (const [index, search] of input.toolSearches.entries()) {
+        lines.push(`tool call ${index + 1}: ${search.name}`);
+        lines.push(`  query: ${search.query ?? "(none)"}`);
+        if (search.effectiveQuery) lines.push(`  effective query: ${search.effectiveQuery}`);
+        if (search.filter) {
+          lines.push(`  filter: done = ${search.filter.done}`);
+        }
+        lines.push(`  total: ${search.total ?? search.matches?.length ?? 0}`);
+        for (const match of search.matches ?? []) {
+          lines.push(`  - ${match.text}${match.done ? " (done)" : ""}`);
+        }
+      }
+    }
+
+    // The discovery calls are shown separately, because they are a different
+    // kind of thing: the model looking for a tool, not the user searching
+    // their todos.
+    if (input.toolDiscoveries && input.toolDiscoveries.length > 0) {
+      for (const [index, discovery] of input.toolDiscoveries.entries()) {
+        lines.push(`tool discovery ${index + 1}: ${discovery.name}`);
+        lines.push(`  query: ${discovery.query ?? "(none)"}`);
+        if (discovery.matched && discovery.matched.length > 0) {
+          lines.push(`  matched: ${discovery.matched.join(", ")}`);
+        }
+        if (discovery.loaded && discovery.loaded.length > 0) {
+          lines.push(`  loaded: ${discovery.loaded.join(", ")}`);
+        }
+      }
+    }
+
+    if (input.matches) {
+      lines.push(`matches (${input.matches.length}):`);
+      for (const match of input.matches) {
+        lines.push(`  - ${match}`);
+      }
+    } else if (!input.toolSearches || input.toolSearches.length === 0) {
+      lines.push("(no matches)");
+    }
   }
 
   if (input.reply !== undefined) {
@@ -429,6 +478,14 @@ export async function logSearchExchange(input: ChatLogInput): Promise<void> {
       });
     }
 
+    // The tool-discovery calls the model made.
+    if (input.toolDiscoveries !== undefined) {
+      files.push({
+        fileName: "tool-discoveries.json",
+        content: toJson(input.toolDiscoveries),
+      });
+    }
+
     if (input.reply !== undefined) {
       files.push({ fileName: "reply.txt", content: input.reply });
     }
@@ -473,8 +530,7 @@ export async function logSearchExchange(input: ChatLogInput): Promise<void> {
 /**
  * Turns the tool calls the model made into search records.
  *
- * Only the `search_todos` calls are kept: the other calls — there are none
- * today, but the model could ask for one — carry no search.
+ * Only the `search_todos` calls are kept: the other calls carry no search.
  *
  * The parsed query and matches are filled in here, so the log holds both the
  * raw JSON and the readable view of the same search.
@@ -487,6 +543,65 @@ export function toToolSearches(
     .map((call) => {
       const parsed = readResult(call.result);
       const query = readQuery(call.arguments);
+
+      return {
+        name: call.name,
+        arguments: call.arguments,
+        result: call.result,
+        ...(query ? { query } : {}),
+        ...parsed,
+      };
+    });
+}
+
+/**
+ * Reads the discovery details out of a `search_tools` result.
+ *
+ * The result carries the matches and the tools that were exposed, so the log
+ * shows which query found which tool.
+ */
+function readDiscovery(result: string): { matched?: string[]; loaded?: string[] } {
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (typeof parsed !== "object" || parsed === null) return {};
+
+    const source = parsed as { matches?: unknown; loaded?: unknown };
+
+    const matched = Array.isArray(source.matches)
+      ? source.matches.flatMap((entry) => {
+          if (typeof entry !== "object" || entry === null) return [];
+          const name = (entry as { name?: unknown }).name;
+          return typeof name === "string" ? [name] : [];
+        })
+      : undefined;
+
+    const loaded = Array.isArray(source.loaded)
+      ? source.loaded.filter((name): name is string => typeof name === "string")
+      : undefined;
+
+    return {
+      ...(matched ? { matched } : {}),
+      ...(loaded ? { loaded } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Turns the tool calls the model made into discovery records.
+ *
+ * Only the `search_tools` calls are kept: they are the ones where the model
+ * looked through the catalog for a tool.
+ */
+export function toToolDiscoveries(
+  toolCalls: { name: string; arguments: string; result: string }[],
+): ChatLogToolDiscovery[] {
+  return toolCalls
+    .filter((call) => call.name === "search_tools")
+    .map((call) => {
+      const query = readQuery(call.arguments);
+      const parsed = readDiscovery(call.result);
 
       return {
         name: call.name,
